@@ -138,7 +138,15 @@ INSERT INTO public.bolge (bolge_id, bolge_adi, bolge_tipi, max_hiz_kmh, geometri
     )
 ON CONFLICT (bolge_id) DO NOTHING;
 
--- 8. Sync Identity Sequences
+-- 8. Sample Wallet Ledger Entries
+INSERT INTO public.cuzdan_islemleri (islem_id, kullanici_id, kiralama_id, islem_tipi, tutar, aciklama) VALUES
+    (1, 1, NULL, 'yukleme',        300.00, 'Hoş geldin bakiye yüklemesi'),
+    (2, 1, 1,    'kiralama_odeme', 140.00, 'Kiralama #1 sürüş ücreti'),
+    (3, 4, NULL, 'yukleme',        350.00, 'Bakiye yükleme'),
+    (4, 4, 2,    'kiralama_odeme', 210.00, 'Kiralama #2 sürüş ücreti')
+ON CONFLICT (islem_id) DO NOTHING;
+
+-- 9. Sync Identity Sequences
 SELECT setval(pg_get_serial_sequence('public.aracturu', 'tur_id'), COALESCE((SELECT MAX(tur_id) FROM public.aracturu), 1), true);
 SELECT setval(pg_get_serial_sequence('public.fiyatlandirmamodelleri', 'model_id'), COALESCE((SELECT MAX(model_id) FROM public.fiyatlandirmamodelleri), 1), true);
 SELECT setval(pg_get_serial_sequence('public.arac', 'arac_id'), COALESCE((SELECT MAX(arac_id) FROM public.arac), 1), true);
@@ -146,5 +154,6 @@ SELECT setval(pg_get_serial_sequence('public.kullanici', 'kullanici_id'), COALES
 SELECT setval(pg_get_serial_sequence('public.kiralama', 'kiralama_id'), COALESCE((SELECT MAX(kiralama_id) FROM public.kiralama), 1), true);
 SELECT setval(pg_get_serial_sequence('public.konumtakip', 'kayit_id'), COALESCE((SELECT MAX(kayit_id) FROM public.konumtakip), 1), true);
 SELECT setval(pg_get_serial_sequence('public.bolge', 'bolge_id'), COALESCE((SELECT MAX(bolge_id) FROM public.bolge), 1), true);
+SELECT setval(pg_get_serial_sequence('public.cuzdan_islemleri', 'islem_id'), COALESCE((SELECT MAX(islem_id) FROM public.cuzdan_islemleri), 1), true);
 
 COMMIT;

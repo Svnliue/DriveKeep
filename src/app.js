@@ -12,6 +12,8 @@ const createRentalsRouter = require('./routes/rentals');
 const createMaintenanceRouter = require('./routes/maintenance');
 const createZonesRouter = require('./routes/zones');
 const createTelemetryRouter = require('./routes/telemetry');
+const createWalletRouter = require('./routes/wallet');
+const createAdminRouter = require('./routes/admin');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 function buildCorsOptions(env = process.env) {
@@ -73,12 +75,21 @@ function createApp({ db = defaultDb, env = process.env, realtimeHub = createReal
   app.use('/api/kiralamalar', createRentalsRouter(db, { authenticate: auth.authenticate, realtimeHub }));
   app.use('/api/bakim', createMaintenanceRouter(db));
   app.use('/api/bolgeler', createZonesRouter(db));
+  app.use('/api/cuzdan', createWalletRouter(db, { authenticate: auth.authenticate }));
   app.use(
     '/api/telemetry',
     createTelemetryRouter(db, {
       realtimeHub,
       authenticate: auth.authenticate,
       requireRole: auth.requireRole,
+    })
+  );
+  app.use(
+    '/api/admin',
+    createAdminRouter(db, {
+      authenticate: auth.authenticate,
+      requireRole: auth.requireRole,
+      realtimeHub,
     })
   );
 

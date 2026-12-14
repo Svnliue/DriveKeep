@@ -78,6 +78,7 @@ function initDarkMode() {
 function renderAuthState() {
   const guestControls = document.getElementById('auth-guest-controls');
   const userControls = document.getElementById('auth-user-controls');
+  const adminPanel = document.getElementById('admin-panel');
 
   if (currentUser) {
     guestControls.classList.remove('d-flex');
@@ -90,11 +91,22 @@ function renderAuthState() {
     roleBadge.className =
       currentUser.rol === 'admin' ? 'badge badge-warning px-2 py-1' : 'badge badge-info px-2 py-1';
     document.getElementById('header-user-name').textContent = currentUser.adSoyad;
+
+    if (currentUser.bakiye !== undefined && currentUser.bakiye !== null) {
+      document.getElementById('header-wallet-balance').textContent = `${Number(currentUser.bakiye).toFixed(2)} TL`;
+    }
+
+    if (adminPanel) {
+      adminPanel.classList.toggle('d-none', currentUser.rol !== 'admin');
+    }
   } else {
     userControls.classList.remove('d-flex');
     userControls.classList.add('d-none');
     guestControls.classList.remove('d-none');
     guestControls.classList.add('d-flex');
+    if (adminPanel) {
+      adminPanel.classList.add('d-none');
+    }
   }
 }
 
@@ -180,7 +192,7 @@ async function submitAuthForm() {
     currentUser = data.user;
     renderAuthState();
     $('#authModal').modal('hide');
-    await Promise.all([loadDashboardData(), loadVehicleMarkers()]);
+    await Promise.all([loadDashboardData(), loadVehicleMarkers(), loadWalletData(), loadAdminPanel()]);
   } catch {
     showBoxError('auth-form-error', 'Sunucuya bağlanılamadı.');
   } finally {
@@ -774,10 +786,243 @@ function initEventListeners() {
       map.removeLayer(zoneLayer);
     }
   });
+
+  // Sanal Cüzdan
+  document.getElementById('open-wallet-btn').addEventListener('click', () => {
+    loadWalletData();
+    $('#walletModal').modal('show');
+  });
+
+  document.querySelectorAll('.wallet-quick-topup').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const amount = Number(btn.getAttribute('data-amount'));
+      topUpWallet(amount);
+    });
+  });
+
+  document.getElementById('wallet-topup-btn').addEventListener('click', () => {
+    const amount = Number(document.getElementById('wallet-custom-amount').value);
+    topUpWallet(amount);
+  });
+
+  // Admin Filo Operasyonları
+  document.getElementById('open-add-vehicle-btn').addEventListener('click', () => {
+    clearBoxError('add-vehicle-error');
+    document.getElementById('new-vehicle-model').value = '';
+    if (selectedDropoffCoords) {
+      document.getElementById('new-vehicle-lat').value = selectedDropoffCoords.lat.toFixed(5);
+      document.getElementById('new-vehicle-lon').value = selectedDropoffCoords.lon.toFixed(5);
+    }
+    $('#addVehicleModal').modal('show');
+  });
+
+  document.getElementById('submit-add-vehicle-btn').addEventListener('click', submitAddVehicle);
 }
 
 // ============================================================================
-// 9. Canlı SSE Akışı ve Başlatma
+// 9. Sanal Cüzdan & Admin Filo Yönetimi
+// ============================================================================
+
+async function loadWalletData() {
+  if (!currentUser) return;
+  clearBoxError('wallet-error');
+
+  try {
+    const res = await apiFetch('/cuzdan');
+    if (!res.ok) return;
+    const data = await res.json();
+
+    currentUser.bakiye = data.bakiye;
+    document.getElementById('header-wallet-balance').textContent = data.bakiye_tl;
+    document.getElementById('wallet-modal-balance').textContent = data.bakiye_tl;
+
+    const listEl = document.getElementById('wallet-tx-list');
+    listEl.textContent = '';
+
+    if (!data.islemler || data.islemler.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'text-muted small';
+      empty.textContent = 'Henüz cüzdan hareketi bulunmuyor.';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const ul = document.createElement('ul');
+    ul.className = 'list-group list-group-flush';
+
+    data.islemler.forEach((tx) => {
+      const li = document.createElement('li');
+      li.className = 'list-group-item d-flex justify-content-between align-items-center p-2';
+
+      const left = document.createElement('div');
+      left.className = 'small';
+      left.textContent = tx.aciklama || tx.islem_tipi;
+
+      const right = document.createElement('span');
+      const isCredit = tx.islem_tipi === 'yukleme' || tx.islem_tipi === 'iade';
+      right.className = isCredit ? 'badge badge-success' : 'badge badge-danger';
+      right.textContent = `${isCredit ? '+' : '-'}${tx.tutar_tl}`;
+
+      li.appendChild(left);
+      li.appendChild(right);
+      ul.appendChild(li);
+    });
+
+    listEl.appendChild(ul);
+  } catch (err) {
+    console.error('Cüzdan verisi alınamadı:', err);
+  }
+}
+
+async function topUpWallet(tutar) {
+  clearBoxError('wallet-error');
+  if (!Number.isFinite(tutar) || tutar < 10 || tutar > 5000) {
+    showBoxError('wallet-error', 'Lütfen 10 TL ile 5000 TL arasında bir tutar girin.');
+    return;
+  }
+
+  try {
+    const res = await apiFetch('/cuzdan/yukle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tutar }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showBoxError('wallet-error', data.message || 'Bakiye yüklenemedi.');
+      return;
+    }
+
+    document.getElementById('wallet-custom-amount').value = '';
+    await loadWalletData();
+  } catch {
+    showBoxError('wallet-error', 'Sunucuya bağlanılamadı.');
+  }
+}
+
+async function loadAdminPanel() {
+  if (!currentUser || currentUser.rol !== 'admin') return;
+
+  try {
+    const [summaryRes, vehiclesRes] = await Promise.all([
+      apiFetch('/admin/ozet'),
+      apiFetch('/araclar/konum'),
+    ]);
+
+    if (summaryRes.ok) {
+      const summary = await summaryRes.json();
+      document.getElementById('kpi-total').textContent = summary.toplam_arac;
+      document.getElementById('kpi-available').textContent = summary.musait_arac;
+      document.getElementById('kpi-rented').textContent = summary.kiradaki_arac;
+      document.getElementById('kpi-maintenance').textContent = summary.bakimdaki_arac;
+      document.getElementById('kpi-revenue').textContent = summary.toplam_gelir_tl;
+    }
+
+    if (vehiclesRes.ok) {
+      const vehicles = await vehiclesRes.json();
+      const tbody = document.querySelector('#admin-fleet-table tbody');
+      tbody.textContent = '';
+
+      vehicles.forEach((v) => {
+        const row = tbody.insertRow();
+        row.insertCell().textContent = v.arac_id;
+        row.insertCell().textContent = cleanModelName(v.model);
+        row.insertCell().textContent = v.tur_adi;
+        row.insertCell().textContent = v.durum;
+        row.insertCell().textContent =
+          v.batarya_seviyesi !== null && v.batarya_seviyesi !== undefined
+            ? `${Math.round(Number(v.batarya_seviyesi))}%`
+            : '-';
+
+        const actionCell = row.insertCell();
+        actionCell.className = 'd-flex';
+        actionCell.style.gap = '6px';
+
+        if (v.tur_adi === 'Scooter') {
+          const chargeBtn = document.createElement('button');
+          chargeBtn.type = 'button';
+          chargeBtn.className = 'btn btn-outline-success btn-sm';
+          chargeBtn.textContent = 'Şarj %100';
+          chargeBtn.addEventListener('click', () => adminChargeVehicle(v.arac_id));
+          actionCell.appendChild(chargeBtn);
+        }
+
+        if (v.durum !== 'kiralandi') {
+          const targetStatus = v.durum === 'bakim' ? 'bos' : 'bakim';
+          const statusBtn = document.createElement('button');
+          statusBtn.type = 'button';
+          statusBtn.className = targetStatus === 'bakim' ? 'btn btn-outline-warning btn-sm' : 'btn btn-outline-primary btn-sm';
+          statusBtn.textContent = targetStatus === 'bakim' ? 'Bakıma Al' : 'Servise Al';
+          statusBtn.addEventListener('click', () => adminSetVehicleStatus(v.arac_id, targetStatus));
+          actionCell.appendChild(statusBtn);
+        }
+      });
+    }
+  } catch (err) {
+    console.error('Admin panel yüklenemedi:', err);
+  }
+}
+
+async function adminChargeVehicle(aracId) {
+  const res = await apiFetch(`/admin/araclar/${aracId}/sarj`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bataryaSeviyesi: 100 }),
+  });
+  if (res.ok) {
+    await Promise.all([loadVehicleMarkers(), loadDashboardData(), loadAdminPanel()]);
+  }
+}
+
+async function adminSetVehicleStatus(aracId, durum) {
+  const res = await apiFetch(`/admin/araclar/${aracId}/durum`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ durum }),
+  });
+  if (res.ok) {
+    await Promise.all([loadVehicleMarkers(), loadDashboardData(), loadAdminPanel()]);
+  }
+}
+
+async function submitAddVehicle() {
+  clearBoxError('add-vehicle-error');
+  const model = document.getElementById('new-vehicle-model').value.trim();
+  const turId = Number(document.getElementById('new-vehicle-type').value);
+  const batteryRaw = document.getElementById('new-vehicle-battery').value;
+  const lat = Number(document.getElementById('new-vehicle-lat').value);
+  const lon = Number(document.getElementById('new-vehicle-lon').value);
+
+  const payload = {
+    model,
+    turId,
+    fiyatModelId: turId,
+    bataryaSeviyesi: turId === 1 ? Number(batteryRaw) : null,
+    lat,
+    lon,
+  };
+
+  try {
+    const res = await apiFetch('/admin/araclar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showBoxError('add-vehicle-error', data.message || 'Araç eklenemedi.');
+      return;
+    }
+
+    $('#addVehicleModal').modal('hide');
+    await Promise.all([loadVehicleMarkers(), loadDashboardData(), loadAdminPanel()]);
+  } catch {
+    showBoxError('add-vehicle-error', 'Sunucuya bağlanılamadı.');
+  }
+}
+
+// ============================================================================
+// 10. Canlı SSE Akışı ve Başlatma
 // ============================================================================
 
 function setLiveBadge(connected) {
@@ -809,6 +1054,8 @@ function initRealtimeStream() {
   const handleFleetRefresh = () => {
     loadVehicleMarkers();
     loadDashboardData();
+    loadWalletData();
+    loadAdminPanel();
   };
 
   source.addEventListener('rental:started', handleFleetRefresh);
@@ -820,7 +1067,13 @@ async function bootstrap() {
   initDarkMode();
   initEventListeners();
   await restoreSession();
-  await Promise.all([loadGeofenceZones(), loadVehicleMarkers(), loadDashboardData()]);
+  await Promise.all([
+    loadGeofenceZones(),
+    loadVehicleMarkers(),
+    loadDashboardData(),
+    loadWalletData(),
+    loadAdminPanel(),
+  ]);
   initRealtimeStream();
 
   // Fallback periodic refresh for active rental minute/price updates

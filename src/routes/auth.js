@@ -57,7 +57,7 @@ function createAuthRouter(db, { authenticate, env = process.env }) {
     const inserted = await db.query(
       `INSERT INTO public.kullanici (ad_soyad, eposta, telefon, sifre_hash, rol)
        VALUES ($1, $2, $3, $4, 'user')
-       RETURNING kullanici_id, ad_soyad, eposta, telefon, rol`,
+       RETURNING kullanici_id, ad_soyad, eposta, telefon, rol, bakiye`,
       [adSoyad, eposta, telefon, sifreHash]
     );
 
@@ -82,7 +82,7 @@ function createAuthRouter(db, { authenticate, env = process.env }) {
     }
 
     const result = await db.query(
-      'SELECT kullanici_id, ad_soyad, eposta, telefon, sifre_hash, rol FROM public.kullanici WHERE eposta = $1',
+      'SELECT kullanici_id, ad_soyad, eposta, telefon, sifre_hash, rol, bakiye FROM public.kullanici WHERE eposta = $1',
       [eposta]
     );
 
@@ -103,7 +103,7 @@ function createAuthRouter(db, { authenticate, env = process.env }) {
   // GET /api/auth/me
   router.get('/me', authenticate, async (req, res) => {
     const result = await db.query(
-      'SELECT kullanici_id, ad_soyad, eposta, telefon, rol FROM public.kullanici WHERE kullanici_id = $1',
+      'SELECT kullanici_id, ad_soyad, eposta, telefon, rol, bakiye FROM public.kullanici WHERE kullanici_id = $1',
       [req.user.kullaniciId]
     );
 

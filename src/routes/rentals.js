@@ -212,6 +212,36 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null }) {
       );
     }
 
+    const feeNumeric =
+      rentalData.toplam_ucret !== null && rentalData.toplam_ucret !== undefined
+        ? Number(rentalData.toplam_ucret)
+        : 0;
+
+    let kalanBakiye = null;
+    if (feeNumeric > 0 && rentalData.kullanici_id) {
+      const walletRes = await db.query(
+        `UPDATE public.kullanici
+         SET bakiye = GREATEST(0, bakiye - $1)
+         WHERE kullanici_id = $2
+         RETURNING bakiye`,
+        [feeNumeric, Number(rentalData.kullanici_id)]
+      );
+      if (walletRes.rows && walletRes.rows.length > 0) {
+        kalanBakiye = Number(walletRes.rows[0].bakiye);
+      }
+
+      await db.query(
+        `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
+         VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
+        [
+          Number(rentalData.kullanici_id),
+          Number(rentalData.kiralama_id),
+          feeNumeric,
+          `Kiralama #${rentalData.kiralama_id} sürüş ücreti`,
+        ]
+      );
+    }
+
     const sureSaniye = Math.floor(
       (new Date(rentalData.bitis_zamani) - new Date(rentalData.baslangic_zamani)) / 1000
     );
@@ -226,6 +256,7 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null }) {
         rentalData.toplam_ucret !== null && rentalData.toplam_ucret !== undefined
           ? formatPriceTL(rentalData.toplam_ucret)
           : null,
+      kalanBakiye: kalanBakiye !== null ? formatPriceTL(kalanBakiye) : null,
       baslangic_zamani: rentalData.baslangic_zamani,
       bitis_zamani: rentalData.bitis_zamani,
     };
