@@ -9,6 +9,7 @@ const createAuthRouter = require('./routes/auth');
 const createVehiclesRouter = require('./routes/vehicles');
 const createRentalsRouter = require('./routes/rentals');
 const createMaintenanceRouter = require('./routes/maintenance');
+const createZonesRouter = require('./routes/zones');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 function buildCorsOptions(env = process.env) {
@@ -59,6 +60,7 @@ function createApp({ db = defaultDb, env = process.env } = {}) {
   app.use('/api/araclar', createVehiclesRouter(db));
   app.use('/api/kiralamalar', createRentalsRouter(db, { authenticate: auth.authenticate }));
   app.use('/api/bakim', createMaintenanceRouter(db));
+  app.use('/api/bolgeler', createZonesRouter(db));
 
   // API 404 & centralized error handler
   app.use('/api', notFoundHandler);

@@ -2,10 +2,12 @@ const express = require('express');
 const { HttpError } = require('../middleware/errorHandler');
 const {
   parsePositiveInt,
+  parseCoordinates,
   validateDriveMode,
   calculateDurationMinutes,
   formatPriceTL,
 } = require('../utils/validation');
+const { checkPointGeofence } = require('../utils/geofence');
 
 function createRentalsRouter(db, { authenticate }) {
   const router = express.Router();
@@ -137,12 +139,17 @@ function createRentalsRouter(db, { authenticate }) {
     const body = req.body || {};
     const kiralamaId = parsePositiveInt(body.kiralamaId);
     const aracId = body.aracId !== undefined ? parsePositiveInt(body.aracId) : null;
+    const hasCoords = body.lat !== undefined || body.lon !== undefined;
+    const coords = hasCoords ? parseCoordinates(body.lat, body.lon) : null;
 
     if (!kiralamaId) {
       throw new HttpError(400, 'Geçerli bir Kiralama ID gereklidir.');
     }
     if (body.aracId !== undefined && !aracId) {
       throw new HttpError(400, 'Geçersiz Araç ID.');
+    }
+    if (hasCoords && !coords) {
+      throw new HttpError(400, 'Geçersiz park koordinatları.');
     }
 
     const existing = await db.query(
@@ -166,6 +173,13 @@ function createRentalsRouter(db, { authenticate }) {
       throw new HttpError(409, 'Bu kiralama zaten sonlandırılmış.');
     }
 
+    if (coords) {
+      const geofence = await checkPointGeofence(db, coords.lat, coords.lon);
+      if (!geofence.canPark) {
+        throw new HttpError(422, geofence.reason);
+      }
+    }
+
     const updateRental = await db.query(
       `UPDATE public.kiralama
        SET bitis_zamani = CURRENT_TIMESTAMP
@@ -179,6 +193,15 @@ function createRentalsRouter(db, { authenticate }) {
     }
 
     const rentalData = updateRental.rows[0];
+
+    if (coords) {
+      await db.query(
+        `INSERT INTO public.konumtakip (arac_id, geometri)
+         VALUES ($1, public.ST_SetSRID(public.ST_MakePoint($2, $3), 4326))`,
+        [Number(rentalData.arac_id), coords.lon, coords.lat]
+      );
+    }
+
     const sureSaniye = Math.floor(
       (new Date(rentalData.bitis_zamani) - new Date(rentalData.baslangic_zamani)) / 1000
     );

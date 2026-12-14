@@ -8,6 +8,7 @@ const TOKEN_STORAGE_KEY = 'drivekeep_token';
 let currentUser = null;
 let authMode = 'login';
 let pendingRentalData = null;
+let selectedDropoffCoords = null;
 
 function getAuthToken() {
   return localStorage.getItem(TOKEN_STORAGE_KEY);
@@ -210,9 +211,44 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution: '&copy; OpenStreetMap katkıda bulunanları',
 }).addTo(map);
 
+const zoneLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
 const nearestVehicleGroup = L.layerGroup().addTo(map);
 const locationMarkerGroup = L.layerGroup().addTo(map);
+
+function getZoneStyle(zoneType) {
+  if (zoneType === 'hizmet_alani') {
+    return { color: '#28a745', weight: 2, dashArray: '6, 6', fillColor: '#28a745', fillOpacity: 0.05 };
+  }
+  if (zoneType === 'yasak_park') {
+    return { color: '#dc3545', weight: 2, fillColor: '#dc3545', fillOpacity: 0.25 };
+  }
+  if (zoneType === 'dusuk_hiz') {
+    return { color: '#e0a800', weight: 2, fillColor: '#ffc107', fillOpacity: 0.22 };
+  }
+  return { color: '#007bff', weight: 1, fillOpacity: 0.1 };
+}
+
+async function loadGeofenceZones() {
+  zoneLayer.clearLayers();
+  try {
+    const res = await apiFetch('/bolgeler');
+    if (!res.ok) return;
+    const zones = await res.json();
+
+    zones.forEach((zone) => {
+      if (!zone.geojson) return;
+      const layer = L.geoJSON(zone.geojson, {
+        style: () => getZoneStyle(zone.bolge_tipi),
+      });
+      const speedText = zone.max_hiz_kmh ? ` (Maks. ${escapeHtml(zone.max_hiz_kmh)} km/s)` : '';
+      layer.bindTooltip(`${escapeHtml(zone.bolge_adi)}${speedText}`, { sticky: true });
+      layer.addTo(zoneLayer);
+    });
+  } catch (err) {
+    console.error('Geofence bölgeleri yüklenemedi:', err);
+  }
+}
 
 function createVehicleIcon(vehicle) {
   const isRented = vehicle.durum === 'kiralandi';
@@ -334,6 +370,7 @@ map.on('click', async (e) => {
   locationMarkerGroup.clearLayers();
 
   const { lat, lng: lon } = e.latlng;
+  selectedDropoffCoords = { lat, lon };
 
   L.marker([lat, lon], {
     icon: L.divIcon({
@@ -345,19 +382,42 @@ map.on('click', async (e) => {
   }).addTo(locationMarkerGroup);
 
   const closestBox = document.getElementById('closest-vehicles');
-  closestBox.textContent = 'En yakın araçlar yükleniyor...';
+  closestBox.textContent = 'En yakın araçlar ve bölge durumu kontrol ediliyor...';
 
   try {
-    const response = await apiFetch(
-      `/araclar/yakin?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`
-    );
-    if (!response.ok) throw new Error(`API Hatası: ${response.status}`);
+    const [nearestRes, zoneRes] = await Promise.all([
+      apiFetch(`/araclar/yakin?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
+      apiFetch(`/bolgeler/kontrol?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
+    ]);
 
-    const closestVehicles = await response.json();
+    if (!nearestRes.ok) throw new Error(`API Hatası: ${nearestRes.status}`);
+    const closestVehicles = await nearestRes.json();
+    const zoneInfo = zoneRes.ok ? await zoneRes.json() : null;
+
     closestBox.textContent = '';
 
+    if (zoneInfo) {
+      const zoneLine = document.createElement('div');
+      zoneLine.className = 'mb-2';
+      const statusBadge = document.createElement('span');
+      if (!zoneInfo.canPark) {
+        statusBadge.className = 'badge badge-danger p-2';
+        statusBadge.textContent = zoneInfo.reason || 'Parka uygun değil';
+      } else if (zoneInfo.inLowSpeedZone) {
+        statusBadge.className = 'badge badge-warning p-2';
+        statusBadge.textContent = `Parka uygun · Düşük Hız Bölgesi (Maks. ${zoneInfo.maxSpeedKmh} km/s)`;
+      } else {
+        statusBadge.className = 'badge badge-success p-2';
+        statusBadge.textContent = 'Hizmet alanı içi · Parka uygun';
+      }
+      zoneLine.appendChild(statusBadge);
+      closestBox.appendChild(zoneLine);
+    }
+
     if (!Array.isArray(closestVehicles) || closestVehicles.length === 0) {
-      closestBox.textContent = 'Yakında kiralanabilir müsait araç bulunamadı.';
+      const empty = document.createElement('div');
+      empty.textContent = 'Yakında kiralanabilir müsait araç bulunamadı.';
+      closestBox.appendChild(empty);
       return;
     }
 
@@ -442,32 +502,46 @@ async function confirmRentalModal() {
 }
 
 function openEndRentalModal(kiralamaId, aracId, sureDakika) {
+  clearBoxError('end-rental-error');
   pendingRentalData = { kiralamaId, aracId };
   document.getElementById('confirm-kiralama-id').textContent = kiralamaId;
   document.getElementById('confirm-sure-dakika').textContent = `${sureDakika} dakika`;
+  const parkEl = document.getElementById('confirm-park-coords');
+  if (selectedDropoffCoords) {
+    parkEl.textContent = `Seçilen park noktası: ${selectedDropoffCoords.lat.toFixed(5)}, ${selectedDropoffCoords.lon.toFixed(5)} (Geofence kontrolü yapılacak)`;
+  } else {
+    parkEl.textContent = 'Park konumu seçilmedi — aracın mevcut konumu korunacak (haritadan nokta seçerek park testi yapabilirsiniz).';
+  }
   $('#confirmEndRentalModal').modal('show');
 }
 
 async function confirmEndRental() {
   if (!pendingRentalData) return;
+  clearBoxError('end-rental-error');
 
   const { kiralamaId, aracId } = pendingRentalData;
   const confirmBtn = document.getElementById('confirm-end-rental-btn');
   confirmBtn.disabled = true;
 
+  const payload = {
+    kiralamaId: Number(kiralamaId),
+    aracId: Number(aracId),
+  };
+  if (selectedDropoffCoords) {
+    payload.lat = selectedDropoffCoords.lat;
+    payload.lon = selectedDropoffCoords.lon;
+  }
+
   try {
     const res = await apiFetch('/kiralamalar/bitir', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        kiralamaId: Number(kiralamaId),
-        aracId: Number(aracId),
-      }),
+      body: JSON.stringify(payload),
     });
 
     const data = await res.json();
     if (!res.ok) {
-      alert(data.message || `Kiralama bitirilemedi (${res.status})`);
+      showBoxError('end-rental-error', data.message || `Kiralama bitirilemedi (${res.status})`);
       return;
     }
 
@@ -481,7 +555,7 @@ async function confirmEndRental() {
     await Promise.all([loadDashboardData(), loadVehicleMarkers()]);
   } catch (err) {
     console.error('Kiralama bitirme hatası:', err);
-    alert('Kiralama bitirilirken sunucu hatası oluştu.');
+    showBoxError('end-rental-error', 'Kiralama bitirilirken sunucu hatası oluştu.');
   } finally {
     confirmBtn.disabled = false;
   }
@@ -679,6 +753,14 @@ function initEventListeners() {
   document.getElementById('close-end-rental-btn').addEventListener('click', () => {
     $('#endRentalSuccessModal').modal('hide');
   });
+
+  document.getElementById('toggle-zones-switch').addEventListener('change', (e) => {
+    if (e.target.checked) {
+      zoneLayer.addTo(map);
+    } else {
+      map.removeLayer(zoneLayer);
+    }
+  });
 }
 
 // ============================================================================
@@ -689,7 +771,7 @@ async function bootstrap() {
   initDarkMode();
   initEventListeners();
   await restoreSession();
-  await Promise.all([loadVehicleMarkers(), loadDashboardData()]);
+  await Promise.all([loadGeofenceZones(), loadVehicleMarkers(), loadDashboardData()]);
 
   setInterval(loadVehicleMarkers, 60000);
   setInterval(loadDashboardData, 30000);

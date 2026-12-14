@@ -53,6 +53,17 @@
 
     <div class="row">
       <div class="col-lg-8">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 small" style="gap: 8px;">
+          <div class="d-flex flex-wrap align-items-center" style="gap: 12px;">
+            <span><span class="zone-dot zone-dot-service"></span> Hizmet Alanı</span>
+            <span><span class="zone-dot zone-dot-slow"></span> Düşük Hız (12 km/s)</span>
+            <span><span class="zone-dot zone-dot-nopark"></span> Yasak Park</span>
+          </div>
+          <div class="custom-control custom-switch">
+            <input type="checkbox" class="custom-control-input" id="toggle-zones-switch" checked>
+            <label class="custom-control-label" for="toggle-zones-switch">Bölgeleri Göster</label>
+          </div>
+        </div>
         <div id="mapid" role="region" aria-label="Amasya araç takip haritası"></div>
 
         <h2 class="h5 mt-4 text-secondary">
@@ -226,7 +237,9 @@
                 <p class="font-weight-bold mb-0" id="confirm-sure-dakika">-</p>
               </div>
             </div>
+            <p class="text-muted small mt-2 mb-0" id="confirm-park-coords">Park konumu: Haritada seçilen son nokta kullanılacak (isteğe bağlı).</p>
           </div>
+          <div id="end-rental-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
         </div>
         <div class="modal-footer border-0">
           <button type="button" class="btn btn-secondary" data-dismiss="modal">İptal</button>

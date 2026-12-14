@@ -102,12 +102,49 @@ INSERT INTO public.kiralama (kiralama_id, arac_id, kullanici_id, surus_modu, bas
     (7, 13, 1, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '8 minutes',  NULL, NULL)
 ON CONFLICT (kiralama_id) DO NOTHING;
 
--- 7. Sync Identity Sequences
+-- 7. Geofencing Zones in Amasya (EPSG:4326 Polygons)
+INSERT INTO public.bolge (bolge_id, bolge_adi, bolge_tipi, max_hiz_kmh, geometri, aktif) VALUES
+    (
+        1,
+        'Amasya Merkez Hizmet Alanı',
+        'hizmet_alani',
+        25,
+        public.ST_GeomFromText('POLYGON((35.790 40.630, 35.870 40.630, 35.870 40.675, 35.790 40.675, 35.790 40.630))', 4326),
+        TRUE
+    ),
+    (
+        2,
+        'Yeşilırmak Kıyı Yasak Park Bölgesi',
+        'yasak_park',
+        NULL,
+        public.ST_GeomFromText('POLYGON((35.831 40.653, 35.836 40.653, 35.836 40.655, 35.831 40.655, 35.831 40.653))', 4326),
+        TRUE
+    ),
+    (
+        3,
+        'Amasya Kalesi Yamaç Yasak Bölgesi',
+        'yasak_park',
+        NULL,
+        public.ST_GeomFromText('POLYGON((35.829 40.656, 35.833 40.656, 35.833 40.660, 35.829 40.660, 35.829 40.656))', 4326),
+        TRUE
+    ),
+    (
+        4,
+        'Şehzadeler Yaya Yolu (Düşük Hız)',
+        'dusuk_hiz',
+        12,
+        public.ST_GeomFromText('POLYGON((35.836 40.651, 35.842 40.651, 35.842 40.654, 35.836 40.654, 35.836 40.651))', 4326),
+        TRUE
+    )
+ON CONFLICT (bolge_id) DO NOTHING;
+
+-- 8. Sync Identity Sequences
 SELECT setval(pg_get_serial_sequence('public.aracturu', 'tur_id'), COALESCE((SELECT MAX(tur_id) FROM public.aracturu), 1), true);
 SELECT setval(pg_get_serial_sequence('public.fiyatlandirmamodelleri', 'model_id'), COALESCE((SELECT MAX(model_id) FROM public.fiyatlandirmamodelleri), 1), true);
 SELECT setval(pg_get_serial_sequence('public.arac', 'arac_id'), COALESCE((SELECT MAX(arac_id) FROM public.arac), 1), true);
 SELECT setval(pg_get_serial_sequence('public.kullanici', 'kullanici_id'), COALESCE((SELECT MAX(kullanici_id) FROM public.kullanici), 1), true);
 SELECT setval(pg_get_serial_sequence('public.kiralama', 'kiralama_id'), COALESCE((SELECT MAX(kiralama_id) FROM public.kiralama), 1), true);
 SELECT setval(pg_get_serial_sequence('public.konumtakip', 'kayit_id'), COALESCE((SELECT MAX(kayit_id) FROM public.konumtakip), 1), true);
+SELECT setval(pg_get_serial_sequence('public.bolge', 'bolge_id'), COALESCE((SELECT MAX(bolge_id) FROM public.bolge), 1), true);
 
 COMMIT;
