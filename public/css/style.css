@@ -1,0 +1,327 @@
+/* DriveKeep Renk Paleti */
+:root {
+  --primary-color: #007bff;
+  --success-color: #28a745;
+  --warning-color: #ffc107;
+  --danger-color: #dc3545;
+  --dark-color: #343a40;
+  --light-bg: #f8f9fa;
+  --bg-color: #fdfdfd;
+  --bg-gradient: radial-gradient(circle at top right, #fdfdfd, #f0f2f5);
+  --text-color: #1a1f2c;
+  --card-bg: rgba(255, 255, 255, 0.92);
+  --border-color: #dee2e6;
+}
+
+body.dark-mode {
+  --bg-color: #0f1419;
+  --bg-gradient: linear-gradient(135deg, #1a2847, #0f1419);
+  --text-color: #d4dce6;
+  --card-bg: rgba(26, 40, 71, 0.92);
+  --border-color: #365a99;
+}
+
+body {
+  background: var(--bg-gradient);
+  font-family: 'Inter', sans-serif;
+  min-height: 100vh;
+  color: var(--text-color);
+  transition: background 0.3s ease, color 0.3s ease;
+}
+
+/* Header Banner */
+.header-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--card-bg);
+  padding: 15px 30px;
+  border-radius: 20px;
+  margin-bottom: 24px;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+  backdrop-filter: blur(15px);
+}
+
+.logo-area {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.logo-icon {
+  font-size: 2.6rem;
+  background: linear-gradient(45deg, var(--primary-color), #00d2ff);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.main-title {
+  font-size: 1.9rem;
+  font-weight: 800;
+  margin: 0;
+  line-height: 1;
+  letter-spacing: -1px;
+  color: var(--text-color);
+}
+
+.sub-title {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 3px;
+  color: var(--primary-color);
+  font-weight: 600;
+  margin-top: 5px;
+}
+
+/* Harita */
+#mapid {
+  height: 580px;
+  width: 100%;
+  margin-bottom: 20px;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+}
+
+/* Kartlar */
+.card {
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
+  transition: transform 0.25s ease;
+  background: var(--card-bg);
+  backdrop-filter: blur(10px);
+  margin-bottom: 20px;
+  border: 1px solid var(--border-color);
+}
+
+.card:hover {
+  transform: translateY(-3px);
+}
+
+.card-title {
+  font-weight: 700;
+  color: var(--dark-color);
+  font-size: 1.05rem;
+}
+
+body.dark-mode .card-body .card-title {
+  color: #ffffff;
+}
+
+.data-value {
+  font-size: 2.8rem;
+  letter-spacing: -2px;
+  font-weight: 700;
+  background: linear-gradient(45deg, var(--primary-color), #00d2ff);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.border-danger .data-value {
+  background: linear-gradient(45deg, var(--danger-color), #ff6b6b);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Liste Öğeleri */
+.list-group-item {
+  border: none;
+  margin-bottom: 6px;
+  border-radius: 10px !important;
+  background: #f8f9fa;
+  transition: background-color 0.2s ease, padding-left 0.2s ease;
+  font-size: 0.9rem;
+}
+
+body.dark-mode .list-group-item {
+  background: #2d2d4a;
+  color: #e0e0e0;
+}
+
+.list-group-item:hover {
+  background: #eef2f7;
+  padding-left: 14px !important;
+}
+
+body.dark-mode .list-group-item:hover {
+  background: #38385c;
+}
+
+/* Aktif Kiralamalar Tablosu */
+.table-responsive {
+  max-height: 400px;
+  overflow-y: auto;
+  overflow-x: auto;
+  border-radius: 12px;
+}
+
+#active-rentals-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 8px;
+  margin-bottom: 0;
+}
+
+#active-rentals-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  border: none;
+  text-transform: uppercase;
+  font-size: 0.74rem;
+  letter-spacing: 0.8px;
+  background-color: var(--primary-color);
+  color: #ffffff;
+  padding: 12px 14px;
+}
+
+#active-rentals-table tbody tr {
+  background: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+body.dark-mode #active-rentals-table tbody tr {
+  background: #2d2d4a;
+  color: #e0e0e0;
+}
+
+#active-rentals-table tbody tr:hover {
+  transform: scale(1.005);
+  box-shadow: 0 8px 20px rgba(0, 123, 255, 0.14);
+}
+
+#active-rentals-table td {
+  border: none;
+  padding: 13px 14px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* Dark Mode Toggle */
+.dark-mode-toggle {
+  position: relative;
+  display: inline-block;
+  width: 76px;
+  height: 38px;
+  background-color: #ced4da;
+  border-radius: 38px;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+  transition: background-color 0.3s ease;
+}
+
+.dark-mode-toggle::after {
+  content: '';
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  top: 3px;
+  left: 3px;
+  transition: left 0.3s ease;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+body.dark-mode .dark-mode-toggle {
+  background-color: var(--primary-color);
+}
+
+body.dark-mode .dark-mode-toggle::after {
+  left: 41px;
+}
+
+.toggle-icon {
+  position: absolute;
+  font-size: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  transition: opacity 0.3s ease;
+}
+
+.toggle-icon.sun {
+  left: 10px;
+  color: #f59f00;
+}
+
+.toggle-icon.moon {
+  right: 10px;
+  color: #ffffff;
+  opacity: 0;
+}
+
+body.dark-mode .toggle-icon.sun {
+  opacity: 0;
+}
+
+body.dark-mode .toggle-icon.moon {
+  opacity: 1;
+}
+
+/* Closest Vehicles & Modals */
+#closest-vehicles {
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--dark-color);
+}
+
+body.dark-mode #closest-vehicles {
+  background-color: rgba(38, 54, 88, 0.85);
+  color: #d4dce6;
+  border: 1px solid #365a99;
+}
+
+body.dark-mode .modal-content {
+  background-color: #2d2d4a;
+  color: #e0e0e0;
+}
+
+body.dark-mode .modal-header {
+  border-bottom: 1px solid #444;
+}
+
+body.dark-mode .form-control,
+body.dark-mode .form-control:focus,
+body.dark-mode select {
+  background-color: #1a1a2e;
+  color: #e0e0e0;
+  border-color: #444;
+}
+
+body.dark-mode .alert-light {
+  background-color: #1a1a2e;
+  color: #e0e0e0;
+}
+
+.modal-rounded {
+  border-radius: 16px;
+  border: none;
+}
+
+.modal-header-rounded {
+  border-radius: 16px 16px 0 0;
+}
+
+.vehicle-marker-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid #ffffff;
+  text-align: center;
+  line-height: 34px;
+  font-size: 22px;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
