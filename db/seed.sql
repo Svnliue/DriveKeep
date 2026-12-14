@@ -1,0 +1,110 @@
+-- DriveKeep Sample Seed Data (Amasya Micro-Mobility Fleet)
+-- Safe synthetic sample data with no real personal information.
+
+BEGIN;
+
+-- 1. Vehicle Types
+INSERT INTO public.aracturu (tur_id, tur_adi) VALUES
+    (1, 'Scooter'),
+    (2, 'Bisiklet')
+ON CONFLICT (tur_id) DO NOTHING;
+
+-- 2. Pricing Models
+INSERT INTO public.fiyatlandirmamodelleri (model_id, model_adi, acilis_ucreti, dakika_ucreti) VALUES
+    (1, 'Standart Scooter Fiyatı', 35.00, 7.00),
+    (2, 'Premium Bisiklet Fiyatı', 25.00, 5.00)
+ON CONFLICT (model_id) DO NOTHING;
+
+-- 3. Amasya Fleet Vehicles (25 vehicles across bos, kiralandi, bakim, low battery)
+INSERT INTO public.arac (arac_id, tur_id, fiyat_model_id, model, durum, batarya_seviyesi) VALUES
+    (1,  1, 1, 'Rüzgar',         'bos',       95.50),
+    (2,  1, 1, 'Gezgin',         'kiralandi', 30.20),
+    (3,  2, 2, 'KentB',          'bos',       NULL),
+    (4,  2, 2, 'ÇakılB',         'bakim',     NULL),
+    (5,  1, 1, 'Kent',           'kiralandi', 78.00),
+    (6,  1, 1, 'Elektrik',       'bos',       15.00),
+    (7,  1, 1, 'Patika',         'bos',       88.90),
+    (8,  1, 1, 'Yolcu',          'bakim',     55.00),
+    (9,  1, 1, 'Çakıl',          'bos',       50.00),
+    (10, 1, 1, 'Gök Gürültüsü',  'bos',       100.00),
+    (11, 1, 1, 'Sürücü',         'bos',       45.00),
+    (12, 2, 2, 'Yol Kralı',      'bos',       NULL),
+    (13, 2, 2, 'SürücüB',        'kiralandi', NULL),
+    (14, 2, 2, 'ElektrikB',      'bos',       NULL),
+    (15, 2, 2, 'RüzgarB',        'bakim',     NULL),
+    (16, 1, 1, 'Hızlı Rüzgar',   'bos',       85.00),
+    (17, 2, 2, 'Yokuş Kralı',    'bos',       NULL),
+    (18, 1, 1, 'Şimşek',         'bos',       70.00),
+    (19, 1, 1, 'Sessiz',         'bos',       18.00),
+    (20, 2, 2, 'Gönüllü',        'bos',       NULL),
+    (21, 1, 1, 'Köprü',          'bos',       90.00),
+    (22, 1, 1, 'Savaşçı',        'bos',       40.00),
+    (23, 2, 2, 'MerkezB',        'bos',       NULL),
+    (24, 1, 1, 'Vadi',           'bos',       12.00),
+    (25, 2, 2, 'ŞehirB',         'bos',       NULL)
+ON CONFLICT (arac_id) DO NOTHING;
+
+-- 4. Spatial Coordinates in Amasya (EPSG:4326 - Point(longitude, latitude))
+INSERT INTO public.konumtakip (arac_id, geometri)
+SELECT v.arac_id, public.ST_SetSRID(public.ST_MakePoint(v.lng, v.lat), 4326)
+FROM (VALUES
+    (1,  40.655000, 35.845000),
+    (2,  40.658000, 35.842000),
+    (3,  40.650000, 35.850000),
+    (4,  40.655000, 35.825000),
+    (5,  40.660000, 35.835000),
+    (6,  40.655500, 35.845500),
+    (7,  40.649000, 35.838000),
+    (8,  40.655500, 35.825000),
+    (9,  40.652000, 35.829000),
+    (10, 40.648000, 35.848000),
+    (11, 40.651000, 35.853000),
+    (12, 40.645000, 35.855000),
+    (13, 40.652000, 35.830500),
+    (14, 40.650500, 35.850500),
+    (15, 40.655000, 35.825500),
+    (16, 40.661700, 35.802000),
+    (17, 40.662500, 35.805000),
+    (18, 40.655000, 35.828000),
+    (19, 40.646400, 35.807800),
+    (20, 40.640000, 35.844000),
+    (21, 40.645000, 35.810000),
+    (22, 40.658000, 35.849000),
+    (23, 40.658000, 35.800000),
+    (24, 40.660000, 35.852000),
+    (25, 40.655000, 35.858000)
+) AS v(arac_id, lat, lng)
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.konumtakip k WHERE k.arac_id = v.arac_id
+);
+
+-- 5. Demo Users (Synthetic)
+INSERT INTO public.kullanici (kullanici_id, ad_soyad, eposta, telefon) VALUES
+    (1, 'Ayşe Yılmaz',   'ayse.yilmaz@example.com',   '05550000001'),
+    (2, 'Mehmet Öztürk', 'mehmet.ozturk@example.com', '05550000002'),
+    (3, 'Elif Kaya',     'elif.kaya@example.com',     '05550000003'),
+    (4, 'Burak Demir',   'burak.demir@example.com',   '05550000004'),
+    (5, 'Zeynep Çelik',  'zeynep.celik@example.com',  '05550000005'),
+    (6, 'Can Polat',     'can.polat@example.com',     '05550000006')
+ON CONFLICT (kullanici_id) DO NOTHING;
+
+-- 6. Sample Rentals (Completed + Active matching 'kiralandi' vehicles 2, 5, 13)
+INSERT INTO public.kiralama (kiralama_id, arac_id, kullanici_id, surus_modu, baslangic_zamani, bitis_zamani, toplam_ucret) VALUES
+    (1, 1,  1, 'Standart', CURRENT_TIMESTAMP - INTERVAL '2 days',    CURRENT_TIMESTAMP - INTERVAL '2 days' + INTERVAL '15 minutes', 140.00),
+    (2, 10, 4, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '1 day',     CURRENT_TIMESTAMP - INTERVAL '1 day' + INTERVAL '25 minutes',  210.00),
+    (3, 12, 5, 'Eko',      CURRENT_TIMESTAMP - INTERVAL '18 hours',  CURRENT_TIMESTAMP - INTERVAL '18 hours' + INTERVAL '30 minutes', 175.00),
+    (4, 9,  6, 'Standart', CURRENT_TIMESTAMP - INTERVAL '6 hours',   CURRENT_TIMESTAMP - INTERVAL '6 hours' + INTERVAL '20 minutes', 175.00),
+    (5, 2,  2, 'Standart', CURRENT_TIMESTAMP - INTERVAL '12 minutes', NULL, NULL),
+    (6, 5,  3, 'Eko',      CURRENT_TIMESTAMP - INTERVAL '24 minutes', NULL, NULL),
+    (7, 13, 1, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '8 minutes',  NULL, NULL)
+ON CONFLICT (kiralama_id) DO NOTHING;
+
+-- 7. Sync Identity Sequences
+SELECT setval(pg_get_serial_sequence('public.aracturu', 'tur_id'), COALESCE((SELECT MAX(tur_id) FROM public.aracturu), 1), true);
+SELECT setval(pg_get_serial_sequence('public.fiyatlandirmamodelleri', 'model_id'), COALESCE((SELECT MAX(model_id) FROM public.fiyatlandirmamodelleri), 1), true);
+SELECT setval(pg_get_serial_sequence('public.arac', 'arac_id'), COALESCE((SELECT MAX(arac_id) FROM public.arac), 1), true);
+SELECT setval(pg_get_serial_sequence('public.kullanici', 'kullanici_id'), COALESCE((SELECT MAX(kullanici_id) FROM public.kullanici), 1), true);
+SELECT setval(pg_get_serial_sequence('public.kiralama', 'kiralama_id'), COALESCE((SELECT MAX(kiralama_id) FROM public.kiralama), 1), true);
+SELECT setval(pg_get_serial_sequence('public.konumtakip', 'kayit_id'), COALESCE((SELECT MAX(kayit_id) FROM public.konumtakip), 1), true);
+
+COMMIT;
