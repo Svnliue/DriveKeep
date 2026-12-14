@@ -79,13 +79,16 @@ WHERE NOT EXISTS (
 );
 
 -- 5. Demo Users (Synthetic)
-INSERT INTO public.kullanici (kullanici_id, ad_soyad, eposta, telefon) VALUES
-    (1, 'Ayşe Yılmaz',   'ayse.yilmaz@example.com',   '05550000001'),
-    (2, 'Mehmet Öztürk', 'mehmet.ozturk@example.com', '05550000002'),
-    (3, 'Elif Kaya',     'elif.kaya@example.com',     '05550000003'),
-    (4, 'Burak Demir',   'burak.demir@example.com',   '05550000004'),
-    (5, 'Zeynep Çelik',  'zeynep.celik@example.com',  '05550000005'),
-    (6, 'Can Polat',     'can.polat@example.com',     '05550000006')
+-- Demo Admin: admin@drivekeep.local / Admin123!
+-- Demo User:  ayse.yilmaz@example.com / Demo123!
+INSERT INTO public.kullanici (kullanici_id, ad_soyad, eposta, telefon, sifre_hash, rol) VALUES
+    (1, 'Ayşe Yılmaz',        'ayse.yilmaz@example.com',   '05550000001', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (2, 'Mehmet Öztürk',      'mehmet.ozturk@example.com', '05550000002', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (3, 'Elif Kaya',          'elif.kaya@example.com',     '05550000003', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (4, 'Burak Demir',        'burak.demir@example.com',   '05550000004', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (5, 'Zeynep Çelik',       'zeynep.celik@example.com',  '05550000005', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (6, 'Can Polat',          'can.polat@example.com',     '05550000006', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (7, 'DriveKeep Operatör', 'admin@drivekeep.local',     '05550000099', 'scrypt$4610edaae2b4b3fd23d60cebf3d8455d$008285d28abb3790e4f7463a931fed943d2bf1d96d8044104440b69aa2ff488fd39abfa85c4d0bce853b17f2672d69f018d4b4b90a8c162f6616452045c245ec', 'admin')
 ON CONFLICT (kullanici_id) DO NOTHING;
 
 -- 6. Sample Rentals (Completed + Active matching 'kiralandi' vehicles 2, 5, 13)
@@ -99,12 +102,58 @@ INSERT INTO public.kiralama (kiralama_id, arac_id, kullanici_id, surus_modu, bas
     (7, 13, 1, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '8 minutes',  NULL, NULL)
 ON CONFLICT (kiralama_id) DO NOTHING;
 
--- 7. Sync Identity Sequences
+-- 7. Geofencing Zones in Amasya (EPSG:4326 Polygons)
+INSERT INTO public.bolge (bolge_id, bolge_adi, bolge_tipi, max_hiz_kmh, geometri, aktif) VALUES
+    (
+        1,
+        'Amasya Merkez Hizmet Alanı',
+        'hizmet_alani',
+        25,
+        public.ST_GeomFromText('POLYGON((35.790 40.630, 35.870 40.630, 35.870 40.675, 35.790 40.675, 35.790 40.630))', 4326),
+        TRUE
+    ),
+    (
+        2,
+        'Yeşilırmak Kıyı Yasak Park Bölgesi',
+        'yasak_park',
+        NULL,
+        public.ST_GeomFromText('POLYGON((35.831 40.653, 35.836 40.653, 35.836 40.655, 35.831 40.655, 35.831 40.653))', 4326),
+        TRUE
+    ),
+    (
+        3,
+        'Amasya Kalesi Yamaç Yasak Bölgesi',
+        'yasak_park',
+        NULL,
+        public.ST_GeomFromText('POLYGON((35.829 40.656, 35.833 40.656, 35.833 40.660, 35.829 40.660, 35.829 40.656))', 4326),
+        TRUE
+    ),
+    (
+        4,
+        'Şehzadeler Yaya Yolu (Düşük Hız)',
+        'dusuk_hiz',
+        12,
+        public.ST_GeomFromText('POLYGON((35.836 40.651, 35.842 40.651, 35.842 40.654, 35.836 40.654, 35.836 40.651))', 4326),
+        TRUE
+    )
+ON CONFLICT (bolge_id) DO NOTHING;
+
+-- 8. Sample Wallet Ledger Entries
+INSERT INTO public.cuzdan_islemleri (islem_id, kullanici_id, kiralama_id, islem_tipi, tutar, aciklama) VALUES
+    (1, 1, NULL, 'yukleme',        300.00, 'Hoş geldin bakiye yüklemesi'),
+    (2, 1, 1,    'kiralama_odeme', 140.00, 'Kiralama #1 sürüş ücreti'),
+    (3, 4, NULL, 'yukleme',        350.00, 'Bakiye yükleme'),
+    (4, 4, 2,    'kiralama_odeme', 210.00, 'Kiralama #2 sürüş ücreti')
+ON CONFLICT (islem_id) DO NOTHING;
+
+-- 9. Sync Identity Sequences
 SELECT setval(pg_get_serial_sequence('public.aracturu', 'tur_id'), COALESCE((SELECT MAX(tur_id) FROM public.aracturu), 1), true);
 SELECT setval(pg_get_serial_sequence('public.fiyatlandirmamodelleri', 'model_id'), COALESCE((SELECT MAX(model_id) FROM public.fiyatlandirmamodelleri), 1), true);
 SELECT setval(pg_get_serial_sequence('public.arac', 'arac_id'), COALESCE((SELECT MAX(arac_id) FROM public.arac), 1), true);
 SELECT setval(pg_get_serial_sequence('public.kullanici', 'kullanici_id'), COALESCE((SELECT MAX(kullanici_id) FROM public.kullanici), 1), true);
 SELECT setval(pg_get_serial_sequence('public.kiralama', 'kiralama_id'), COALESCE((SELECT MAX(kiralama_id) FROM public.kiralama), 1), true);
 SELECT setval(pg_get_serial_sequence('public.konumtakip', 'kayit_id'), COALESCE((SELECT MAX(kayit_id) FROM public.konumtakip), 1), true);
+SELECT setval(pg_get_serial_sequence('public.bolge', 'bolge_id'), COALESCE((SELECT MAX(bolge_id) FROM public.bolge), 1), true);
+SELECT setval(pg_get_serial_sequence('public.cuzdan_islemleri', 'islem_id'), COALESCE((SELECT MAX(islem_id) FROM public.cuzdan_islemleri), 1), true);
 
 COMMIT;

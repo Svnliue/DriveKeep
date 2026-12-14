@@ -2,16 +2,33 @@ require('dotenv').config();
 
 const db = require('./config/db');
 const { createApp } = require('./app');
+const { createRealtimeHub } = require('./services/realtimeHub');
+const { createTelemetrySimulator } = require('./services/telemetrySimulator');
 
 const port = Number(process.env.PORT) || 3000;
-const app = createApp({ db });
+const realtimeHub = createRealtimeHub();
+const app = createApp({ db, realtimeHub });
+
+const simulatorEnabled = process.env.ENABLE_SIMULATOR !== 'false';
+const simulatorIntervalMs = Number(process.env.SIMULATOR_INTERVAL_MS) || 5000;
+const simulator = createTelemetrySimulator({
+  db,
+  realtimeHub,
+  intervalMs: simulatorIntervalMs,
+});
 
 const server = app.listen(port, () => {
   console.log(`DriveKeep API sunucusu http://localhost:${port} adresinde çalışıyor.`);
+  if (simulatorEnabled) {
+    simulator.start();
+    console.log(`Canlı GPS & batarya simülatörü aktif (${simulatorIntervalMs} ms).`);
+  }
 });
 
 async function shutdown(signal) {
   console.log(`\n${signal} sinyali alındı, sunucu kapatılıyor...`);
+  simulator.stop();
+  realtimeHub.closeAll();
   server.close(async () => {
     try {
       await db.close();

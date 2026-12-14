@@ -92,7 +92,9 @@ describe('DriveKeep API security & static hosting', () => {
     const res = await fetch(`${baseUrl}/api/health`);
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.deepEqual(body, { status: 'ok', database: 'connected' });
+    assert.equal(body.status, 'ok');
+    assert.equal(body.database, 'connected');
+    assert.equal(typeof body.sseClients, 'number');
   });
 
   it('returns 404 JSON for unknown /api routes', async () => {
@@ -161,6 +163,17 @@ describe('Vehicles & Maintenance endpoints', () => {
   });
 });
 
+const { signToken } = require('../src/utils/auth');
+
+const USER_TOKEN = signToken(
+  { kullanici_id: 5, ad_soyad: 'Ayşe Yılmaz', eposta: 'ayse@example.com', rol: 'user' },
+  { CORS_ORIGIN: '*' }
+);
+const ADMIN_TOKEN = signToken(
+  { kullanici_id: 7, ad_soyad: 'Admin', eposta: 'admin@drivekeep.local', rol: 'admin' },
+  { CORS_ORIGIN: '*' }
+);
+
 describe('Rentals endpoints', () => {
   it('GET /api/kiralamalar/aktif and /gecmis format duration and price', async () => {
     const db = createMockDb({
@@ -170,6 +183,7 @@ describe('Rentals endpoints', () => {
             rows: [
               {
                 kiralama_id: 10,
+                kullanici_id: 5,
                 arac_id: 2,
                 kiralanan_arac: 'Gezgin',
                 kiralayan_kullanici: 'Ayşe Yılmaz',
@@ -184,9 +198,10 @@ describe('Rentals endpoints', () => {
           rows: [
             {
               kiralama_id: 1,
+              kullanici_id: 5,
               arac_id: 1,
               kiralanan_arac: 'Rüzgar',
-              kiralayan_kullanici: 'Mehmet Öztürk',
+              kiralayan_kullanici: 'Ayşe Yılmaz',
               surus_modu: 'Standart',
               sure_saniye: 900,
               toplam_ucret: '140.00',
@@ -199,13 +214,17 @@ describe('Rentals endpoints', () => {
     });
 
     await withServer(db, async (baseUrl) => {
-      const activeRes = await fetch(`${baseUrl}/api/kiralamalar/aktif`);
+      const activeRes = await fetch(`${baseUrl}/api/kiralamalar/aktif`, {
+        headers: { Authorization: `Bearer ${USER_TOKEN}` },
+      });
       assert.equal(activeRes.status, 200);
       const active = await activeRes.json();
       assert.equal(active[0].sure_dakika, 3);
       assert.equal(active[0].tahmini_fiyat, '56.00 TL');
 
-      const historyRes = await fetch(`${baseUrl}/api/kiralamalar/gecmis`);
+      const historyRes = await fetch(`${baseUrl}/api/kiralamalar/gecmis`, {
+        headers: { Authorization: `Bearer ${USER_TOKEN}` },
+      });
       assert.equal(historyRes.status, 200);
       const history = await historyRes.json();
       assert.equal(history[0].sure_dakika, 15);
@@ -216,9 +235,6 @@ describe('Rentals endpoints', () => {
   it('POST /api/kiralamalar/baslat returns 201 with kiralamaId and surusModu', async () => {
     const db = createMockDb({
       clientQuery: async (sql) => {
-        if (sql.includes('SELECT kullanici_id FROM public.kullanici WHERE eposta')) {
-          return { rows: [{ kullanici_id: 5 }] };
-        }
         if (sql.includes('CALL public.kiralama_baslat_proseduru')) {
           return { rows: [{ p_kiralama_id: '88' }] };
         }
@@ -229,10 +245,12 @@ describe('Rentals endpoints', () => {
     await withServer(db, async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/kiralamalar/baslat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${USER_TOKEN}`,
+        },
         body: JSON.stringify({
           aracId: 7,
-          userEmail: 'ayse@example.com',
           surusModu: 'Spor',
         }),
       });
@@ -247,37 +265,9 @@ describe('Rentals endpoints', () => {
     });
   });
 
-  it('POST /api/kiralamalar/baslat returns 409 on phone conflict and rolls back transaction', async () => {
-    const db = createMockDb({
-      clientQuery: async (sql) => {
-        if (sql.includes('WHERE eposta')) return { rows: [] };
-        if (sql.includes('WHERE telefon')) return { rows: [{ kullanici_id: 99 }] };
-        return { rows: [] };
-      },
-    });
-
-    await withServer(db, async (baseUrl) => {
-      const res = await fetch(`${baseUrl}/api/kiralamalar/baslat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          aracId: 7,
-          userName: 'Yeni Kullanıcı',
-          userEmail: 'yeni@example.com',
-          userPhone: '05550000001',
-        }),
-      });
-
-      assert.equal(res.status, 409);
-      assert.ok(db.clientQueries.some((q) => q.sql === 'ROLLBACK'));
-      assert.equal(db.mockClient.released, true);
-    });
-  });
-
   it('POST /api/kiralamalar/baslat maps stored procedure P0001 conflict to 409', async () => {
     const db = createMockDb({
       clientQuery: async (sql) => {
-        if (sql.includes('WHERE eposta')) return { rows: [{ kullanici_id: 1 }] };
         if (sql.includes('CALL public.kiralama_baslat_proseduru')) {
           const err = new Error('Araç şu anda kiralanamaz (mevcut durum: kiralandi).');
           err.code = 'P0001';
@@ -290,11 +280,11 @@ describe('Rentals endpoints', () => {
     await withServer(db, async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/kiralamalar/baslat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          aracId: 2,
-          userEmail: 'ayse@example.com',
-        }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${USER_TOKEN}`,
+        },
+        body: JSON.stringify({ aracId: 2 }),
       });
 
       assert.equal(res.status, 409);
@@ -308,6 +298,18 @@ describe('Rentals endpoints', () => {
     let ended = false;
     const db = createMockDb({
       query: async (sql) => {
+        if (sql.includes('SELECT kiralama_id, arac_id, kullanici_id, bitis_zamani')) {
+          return {
+            rows: [
+              {
+                kiralama_id: 5,
+                arac_id: 2,
+                kullanici_id: 5,
+                bitis_zamani: ended ? '2026-06-05T10:15:00.000Z' : null,
+              },
+            ],
+          };
+        }
         if (sql.startsWith('UPDATE public.kiralama')) {
           if (ended) return { rows: [] };
           ended = true;
@@ -316,16 +318,12 @@ describe('Rentals endpoints', () => {
               {
                 kiralama_id: 5,
                 arac_id: 2,
+                kullanici_id: 5,
                 baslangic_zamani: '2026-06-05T10:00:00.000Z',
                 bitis_zamani: '2026-06-05T10:15:00.000Z',
                 toplam_ucret: '140.00',
               },
             ],
-          };
-        }
-        if (sql.includes('SELECT kiralama_id, arac_id, bitis_zamani')) {
-          return {
-            rows: [{ kiralama_id: 5, arac_id: 2, bitis_zamani: '2026-06-05T10:15:00.000Z' }],
           };
         }
         return { rows: [] };
@@ -335,7 +333,10 @@ describe('Rentals endpoints', () => {
     await withServer(db, async (baseUrl) => {
       const first = await fetch(`${baseUrl}/api/kiralamalar/bitir`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${USER_TOKEN}`,
+        },
         body: JSON.stringify({ kiralamaId: 5, aracId: 2 }),
       });
       assert.equal(first.status, 200);
@@ -345,7 +346,10 @@ describe('Rentals endpoints', () => {
 
       const second = await fetch(`${baseUrl}/api/kiralamalar/bitir`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ADMIN_TOKEN}`,
+        },
         body: JSON.stringify({ kiralamaId: 5, aracId: 2 }),
       });
       assert.equal(second.status, 409);

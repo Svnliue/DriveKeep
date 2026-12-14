@@ -2,20 +2,25 @@ const express = require('express');
 const { HttpError } = require('../middleware/errorHandler');
 const {
   parsePositiveInt,
-  normalizeEmail,
-  normalizePhone,
-  normalizeName,
+  parseCoordinates,
   validateDriveMode,
   calculateDurationMinutes,
   formatPriceTL,
 } = require('../utils/validation');
+const { checkPointGeofence } = require('../utils/geofence');
 
-function createRentalsRouter(db) {
+function createRentalsRouter(db, { authenticate, realtimeHub = null }) {
   const router = express.Router();
 
-  // GET /api/kiralamalar/aktif - Active rentals via database view
-  router.get('/aktif', async (req, res) => {
-    const { rows } = await db.query('SELECT * FROM public.aktif_kiralama_ozet');
+  // GET /api/kiralamalar/aktif - Admin sees all active rentals; user sees their own
+  router.get('/aktif', authenticate, async (req, res) => {
+    const isAdmin = req.user.rol === 'admin';
+    const sql = isAdmin
+      ? 'SELECT * FROM public.aktif_kiralama_ozet'
+      : 'SELECT * FROM public.aktif_kiralama_ozet WHERE kullanici_id = $1';
+    const params = isAdmin ? [] : [req.user.kullaniciId];
+
+    const { rows } = await db.query(sql, params);
 
     const result = rows.map((rental) => ({
       ...rental,
@@ -26,8 +31,8 @@ function createRentalsRouter(db) {
     res.json(result);
   });
 
-  // GET /api/kiralamalar/gecmis - Completed rentals history
-  router.get('/gecmis', async (req, res) => {
+  // GET /api/kiralamalar/gecmis - Admin sees all completed rentals; user sees their own
+  router.get('/gecmis', authenticate, async (req, res) => {
     let limit = 50;
     if (req.query.limit !== undefined) {
       const parsedLimit = parsePositiveInt(req.query.limit);
@@ -37,9 +42,15 @@ function createRentalsRouter(db) {
       limit = parsedLimit;
     }
 
+    const isAdmin = req.user.rol === 'admin';
+    const whereClause = isAdmin
+      ? 'WHERE K.bitis_zamani IS NOT NULL'
+      : 'WHERE K.bitis_zamani IS NOT NULL AND K.kullanici_id = $2';
+
     const sqlQuery = `
       SELECT
         K.kiralama_id,
+        K.kullanici_id,
         U.ad_soyad AS kiralayan_kullanici,
         A.arac_id,
         A.model AS kiralanan_arac,
@@ -54,12 +65,14 @@ function createRentalsRouter(db) {
       JOIN public.kullanici U ON K.kullanici_id = U.kullanici_id
       JOIN public.arac A ON K.arac_id = A.arac_id
       JOIN public.fiyatlandirmamodelleri FM ON A.fiyat_model_id = FM.model_id
-      WHERE K.bitis_zamani IS NOT NULL
+      ${whereClause}
       ORDER BY K.bitis_zamani DESC
       LIMIT $1;
     `;
 
-    const { rows } = await db.query(sqlQuery, [limit]);
+    const params = isAdmin ? [limit] : [limit, req.user.kullaniciId];
+    const { rows } = await db.query(sqlQuery, params);
+
     const completedRentals = rows.map((rental) => {
       const sureDakika = calculateDurationMinutes(rental.sure_saniye);
       const calculatedTotal =
@@ -78,62 +91,23 @@ function createRentalsRouter(db) {
     res.json(completedRentals);
   });
 
-  // POST /api/kiralamalar/baslat - Start a rental atomically inside a transaction
-  router.post('/baslat', async (req, res) => {
+  // POST /api/kiralamalar/baslat - Authenticated user starts a rental
+  router.post('/baslat', authenticate, async (req, res) => {
     const body = req.body || {};
     const aracId = parsePositiveInt(body.aracId);
-    const email = normalizeEmail(body.userEmail);
     const surusModu = validateDriveMode(body.surusModu);
 
     if (!aracId) {
       throw new HttpError(400, 'Geçerli bir Araç ID gereklidir.');
     }
-    if (!email) {
-      throw new HttpError(400, 'Geçerli bir e-posta adresi gereklidir.');
-    }
     if (!surusModu) {
       throw new HttpError(400, 'Geçersiz sürüş modu. Eko, Standart veya Spor seçiniz.');
     }
 
+    const kullaniciId = req.user.kullaniciId;
     const client = await db.getClient();
     try {
       await client.query('BEGIN');
-
-      const userByEmail = await client.query(
-        'SELECT kullanici_id FROM public.kullanici WHERE eposta = $1',
-        [email]
-      );
-
-      let kullaniciId;
-      if (userByEmail.rows.length > 0) {
-        kullaniciId = userByEmail.rows[0].kullanici_id;
-      } else {
-        const userName = normalizeName(body.userName);
-        const userPhone = normalizePhone(body.userPhone);
-
-        if (!userName) {
-          throw new HttpError(400, 'Yeni kullanıcı için en az 2 karakterli ad soyad gereklidir.');
-        }
-        if (!userPhone) {
-          throw new HttpError(400, 'Geçerli bir 11 haneli telefon numarası (05XXXXXXXXX) gereklidir.');
-        }
-
-        const userByPhone = await client.query(
-          'SELECT kullanici_id FROM public.kullanici WHERE telefon = $1',
-          [userPhone]
-        );
-        if (userByPhone.rows.length > 0) {
-          throw new HttpError(409, 'Bu telefon numarası başka bir e-posta adresi ile kayıtlı.');
-        }
-
-        const newUser = await client.query(
-          `INSERT INTO public.kullanici (ad_soyad, eposta, telefon)
-           VALUES ($1, $2, $3)
-           RETURNING kullanici_id`,
-          [userName, email, userPhone]
-        );
-        kullaniciId = newUser.rows[0].kullanici_id;
-      }
 
       const procResult = await client.query(
         'CALL public.kiralama_baslat_proseduru($1, $2, $3, NULL)',
@@ -143,6 +117,16 @@ function createRentalsRouter(db) {
       const kiralamaId = procResult.rows[0] ? Number(procResult.rows[0].p_kiralama_id) : null;
 
       await client.query('COMMIT');
+
+      if (realtimeHub) {
+        realtimeHub.broadcast('rental:started', {
+          kiralamaId,
+          kullaniciId,
+          aracId,
+          surusModu,
+          timestamp: new Date().toISOString(),
+        });
+      }
 
       res.status(201).json({
         success: true,
@@ -160,11 +144,13 @@ function createRentalsRouter(db) {
     }
   });
 
-  // POST /api/kiralamalar/bitir - End an active rental (trigger calculates fee & releases vehicle)
-  router.post('/bitir', async (req, res) => {
+  // POST /api/kiralamalar/bitir - Only rental owner or admin can end an active rental
+  router.post('/bitir', authenticate, async (req, res) => {
     const body = req.body || {};
     const kiralamaId = parsePositiveInt(body.kiralamaId);
     const aracId = body.aracId !== undefined ? parsePositiveInt(body.aracId) : null;
+    const hasCoords = body.lat !== undefined || body.lon !== undefined;
+    const coords = hasCoords ? parseCoordinates(body.lat, body.lon) : null;
 
     if (!kiralamaId) {
       throw new HttpError(400, 'Geçerli bir Kiralama ID gereklidir.');
@@ -172,41 +158,96 @@ function createRentalsRouter(db) {
     if (body.aracId !== undefined && !aracId) {
       throw new HttpError(400, 'Geçersiz Araç ID.');
     }
+    if (hasCoords && !coords) {
+      throw new HttpError(400, 'Geçersiz park koordinatları.');
+    }
 
-    const queryText = aracId
-      ? `UPDATE public.kiralama
-         SET bitis_zamani = CURRENT_TIMESTAMP
-         WHERE kiralama_id = $1 AND arac_id = $2 AND bitis_zamani IS NULL
-         RETURNING kiralama_id, arac_id, baslangic_zamani, bitis_zamani, toplam_ucret`
-      : `UPDATE public.kiralama
-         SET bitis_zamani = CURRENT_TIMESTAMP
-         WHERE kiralama_id = $1 AND bitis_zamani IS NULL
-         RETURNING kiralama_id, arac_id, baslangic_zamani, bitis_zamani, toplam_ucret`;
+    const existing = await db.query(
+      'SELECT kiralama_id, arac_id, kullanici_id, bitis_zamani FROM public.kiralama WHERE kiralama_id = $1',
+      [kiralamaId]
+    );
 
-    const params = aracId ? [kiralamaId, aracId] : [kiralamaId];
-    const updateRental = await db.query(queryText, params);
+    if (existing.rows.length === 0) {
+      throw new HttpError(404, 'Kiralama kaydı bulunamadı.');
+    }
+
+    const record = existing.rows[0];
+    const isAdmin = req.user.rol === 'admin';
+    if (!isAdmin && Number(record.kullanici_id) !== req.user.kullaniciId) {
+      throw new HttpError(403, 'Başka bir kullanıcıya ait kiralamayı sonlandıramazsınız.');
+    }
+    if (aracId && Number(record.arac_id) !== aracId) {
+      throw new HttpError(400, 'Belirtilen Araç ID bu kiralama kaydı ile eşleşmiyor.');
+    }
+    if (record.bitis_zamani !== null) {
+      throw new HttpError(409, 'Bu kiralama zaten sonlandırılmış.');
+    }
+
+    if (coords) {
+      const geofence = await checkPointGeofence(db, coords.lat, coords.lon);
+      if (!geofence.canPark) {
+        throw new HttpError(422, geofence.reason);
+      }
+    }
+
+    const updateRental = await db.query(
+      `UPDATE public.kiralama
+       SET bitis_zamani = CURRENT_TIMESTAMP
+       WHERE kiralama_id = $1 AND bitis_zamani IS NULL
+       RETURNING kiralama_id, arac_id, kullanici_id, baslangic_zamani, bitis_zamani, toplam_ucret`,
+      [kiralamaId]
+    );
 
     if (updateRental.rows.length === 0) {
-      const existing = await db.query(
-        'SELECT kiralama_id, arac_id, bitis_zamani FROM public.kiralama WHERE kiralama_id = $1',
-        [kiralamaId]
-      );
-      if (existing.rows.length === 0) {
-        throw new HttpError(404, 'Kiralama kaydı bulunamadı.');
-      }
-      if (aracId && Number(existing.rows[0].arac_id) !== aracId) {
-        throw new HttpError(400, 'Belirtilen Araç ID bu kiralama kaydı ile eşleşmiyor.');
-      }
       throw new HttpError(409, 'Bu kiralama zaten sonlandırılmış.');
     }
 
     const rentalData = updateRental.rows[0];
+
+    if (coords) {
+      await db.query(
+        `INSERT INTO public.konumtakip (arac_id, geometri)
+         VALUES ($1, public.ST_SetSRID(public.ST_MakePoint($2, $3), 4326))`,
+        [Number(rentalData.arac_id), coords.lon, coords.lat]
+      );
+    }
+
+    const feeNumeric =
+      rentalData.toplam_ucret !== null && rentalData.toplam_ucret !== undefined
+        ? Number(rentalData.toplam_ucret)
+        : 0;
+
+    let kalanBakiye = null;
+    if (feeNumeric > 0 && rentalData.kullanici_id) {
+      const walletRes = await db.query(
+        `UPDATE public.kullanici
+         SET bakiye = GREATEST(0, bakiye - $1)
+         WHERE kullanici_id = $2
+         RETURNING bakiye`,
+        [feeNumeric, Number(rentalData.kullanici_id)]
+      );
+      if (walletRes.rows && walletRes.rows.length > 0) {
+        kalanBakiye = Number(walletRes.rows[0].bakiye);
+      }
+
+      await db.query(
+        `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
+         VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
+        [
+          Number(rentalData.kullanici_id),
+          Number(rentalData.kiralama_id),
+          feeNumeric,
+          `Kiralama #${rentalData.kiralama_id} sürüş ücreti`,
+        ]
+      );
+    }
+
     const sureSaniye = Math.floor(
       (new Date(rentalData.bitis_zamani) - new Date(rentalData.baslangic_zamani)) / 1000
     );
     const sureDakika = calculateDurationMinutes(sureSaniye);
 
-    res.json({
+    const responsePayload = {
       message: 'Kiralama başarıyla bitirildi.',
       kiralamaId: Number(rentalData.kiralama_id),
       aracId: Number(rentalData.arac_id),
@@ -215,9 +256,20 @@ function createRentalsRouter(db) {
         rentalData.toplam_ucret !== null && rentalData.toplam_ucret !== undefined
           ? formatPriceTL(rentalData.toplam_ucret)
           : null,
+      kalanBakiye: kalanBakiye !== null ? formatPriceTL(kalanBakiye) : null,
       baslangic_zamani: rentalData.baslangic_zamani,
       bitis_zamani: rentalData.bitis_zamani,
-    });
+    };
+
+    if (realtimeHub) {
+      realtimeHub.broadcast('rental:ended', {
+        kiralamaId: responsePayload.kiralamaId,
+        aracId: responsePayload.aracId,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    res.json(responsePayload);
   });
 
   return router;
