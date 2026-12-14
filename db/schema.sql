@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS public.kullanici (
     ad_soyad VARCHAR(100) NOT NULL,
     eposta VARCHAR(100) NOT NULL UNIQUE,
     telefon VARCHAR(20) NOT NULL UNIQUE,
+    sifre_hash VARCHAR(255) NOT NULL,
+    rol VARCHAR(20) NOT NULL DEFAULT 'user'
+        CHECK (rol IN ('user', 'admin')),
     olusturulma_zamani TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -84,6 +87,7 @@ CREATE INDEX IF NOT EXISTS idx_arac_durum
 CREATE OR REPLACE VIEW public.aktif_kiralama_ozet AS
 SELECT
     k.kiralama_id,
+    k.kullanici_id,
     u.ad_soyad AS kiralayan_kullanici,
     a.arac_id,
     a.model AS kiralanan_arac,

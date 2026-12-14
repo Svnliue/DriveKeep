@@ -79,13 +79,16 @@ WHERE NOT EXISTS (
 );
 
 -- 5. Demo Users (Synthetic)
-INSERT INTO public.kullanici (kullanici_id, ad_soyad, eposta, telefon) VALUES
-    (1, 'Ayşe Yılmaz',   'ayse.yilmaz@example.com',   '05550000001'),
-    (2, 'Mehmet Öztürk', 'mehmet.ozturk@example.com', '05550000002'),
-    (3, 'Elif Kaya',     'elif.kaya@example.com',     '05550000003'),
-    (4, 'Burak Demir',   'burak.demir@example.com',   '05550000004'),
-    (5, 'Zeynep Çelik',  'zeynep.celik@example.com',  '05550000005'),
-    (6, 'Can Polat',     'can.polat@example.com',     '05550000006')
+-- Demo Admin: admin@drivekeep.local / Admin123!
+-- Demo User:  ayse.yilmaz@example.com / Demo123!
+INSERT INTO public.kullanici (kullanici_id, ad_soyad, eposta, telefon, sifre_hash, rol) VALUES
+    (1, 'Ayşe Yılmaz',        'ayse.yilmaz@example.com',   '05550000001', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (2, 'Mehmet Öztürk',      'mehmet.ozturk@example.com', '05550000002', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (3, 'Elif Kaya',          'elif.kaya@example.com',     '05550000003', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (4, 'Burak Demir',        'burak.demir@example.com',   '05550000004', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (5, 'Zeynep Çelik',       'zeynep.celik@example.com',  '05550000005', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (6, 'Can Polat',          'can.polat@example.com',     '05550000006', 'scrypt$a1c774ee0831530d3611e8ab5380ad71$eea47f3e6f4e674f64dc32a439a7e82d867c1e7da73603edbe7536677b89de1c9604469d8ad4e0dbd00bff2c47b3e02ec39867d23c780470c7499783fe01c1df', 'user'),
+    (7, 'DriveKeep Operatör', 'admin@drivekeep.local',     '05550000099', 'scrypt$4610edaae2b4b3fd23d60cebf3d8455d$008285d28abb3790e4f7463a931fed943d2bf1d96d8044104440b69aa2ff488fd39abfa85c4d0bce853b17f2672d69f018d4b4b90a8c162f6616452045c245ec', 'admin')
 ON CONFLICT (kullanici_id) DO NOTHING;
 
 -- 6. Sample Rentals (Completed + Active matching 'kiralandi' vehicles 2, 5, 13)

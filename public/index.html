@@ -23,7 +23,22 @@
           <span class="sub-title">Amasya Akıllı Takip Sistemi</span>
         </div>
       </div>
-      <div class="header-actions">
+      <div class="header-actions d-flex align-items-center" style="gap: 12px;">
+        <div id="auth-guest-controls" class="d-flex align-items-center" style="gap: 8px;">
+          <button type="button" class="btn btn-outline-primary btn-sm" id="open-login-btn">
+            <i class="fas fa-sign-in-alt" aria-hidden="true"></i> Giriş Yap
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="open-register-btn">
+            <i class="fas fa-user-plus" aria-hidden="true"></i> Kayıt Ol
+          </button>
+        </div>
+        <div id="auth-user-controls" class="d-none align-items-center" style="gap: 10px;">
+          <span class="badge badge-info px-2 py-1" id="header-user-role">user</span>
+          <span class="font-weight-semibold small" id="header-user-name">-</span>
+          <button type="button" class="btn btn-outline-danger btn-sm" id="logout-btn">
+            <i class="fas fa-sign-out-alt" aria-hidden="true"></i> Çıkış
+          </button>
+        </div>
         <button
           id="dark-mode-toggle"
           type="button"
@@ -89,31 +104,86 @@
     </div>
   </div>
 
-  <!-- Kiralama Başlatma Modalı -->
-  <div class="modal fade" id="rentalModal" tabindex="-1" role="dialog" aria-labelledby="rentalModalLabel" aria-hidden="true">
-    <div class="modal-dialog" role="document">
+  <!-- Giriş / Kayıt Modalı -->
+  <div class="modal fade" id="authModal" tabindex="-1" role="dialog" aria-labelledby="authModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
       <div class="modal-content modal-rounded">
         <div class="modal-header bg-primary text-white modal-header-rounded">
-          <h5 class="modal-title" id="rentalModalLabel">Kiralama Detaylarını Girin</h5>
+          <h5 class="modal-title" id="authModalLabel">DriveKeep Hesap Girişi</h5>
           <button type="button" class="close text-white" data-dismiss="modal" aria-label="Kapat">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
         <div class="modal-body">
-          <p><strong>Araç ID:</strong> <span id="modal-arac-id">-</span></p>
-          <div class="form-group">
-            <label for="modal-user-name">Kullanıcı Adı:</label>
-            <input type="text" class="form-control" id="modal-user-name" placeholder="Ad Soyad Giriniz" autocomplete="name">
+          <ul class="nav nav-pills nav-fill mb-3" role="tablist">
+            <li class="nav-item">
+              <button type="button" class="nav-link active btn btn-link btn-block" id="tab-login-btn">Giriş Yap</button>
+            </li>
+            <li class="nav-item">
+              <button type="button" class="nav-link btn btn-link btn-block" id="tab-register-btn">Kayıt Ol</button>
+            </li>
+          </ul>
+
+          <div id="login-form-section">
+            <div class="form-group">
+              <label for="login-email">E-Posta:</label>
+              <input type="email" class="form-control" id="login-email" placeholder="ornek@mail.com" autocomplete="email">
+            </div>
+            <div class="form-group">
+              <label for="login-password">Şifre:</label>
+              <input type="password" class="form-control" id="login-password" placeholder="••••••" autocomplete="current-password">
+            </div>
+            <div class="small text-muted mb-2">
+              Demo:
+              <button type="button" class="btn btn-link btn-sm p-0 mr-2" id="fill-demo-user">Kullanıcı</button>
+              <button type="button" class="btn btn-link btn-sm p-0" id="fill-demo-admin">Admin</button>
+            </div>
           </div>
-          <div class="form-group">
-            <label for="modal-user-email">E-Posta:</label>
-            <input type="email" class="form-control" id="modal-user-email" placeholder="ornek@mail.com" autocomplete="email">
-            <div id="email-quick-list" class="mt-2 d-flex flex-wrap" style="gap: 6px;"></div>
+
+          <div id="register-form-section" class="d-none">
+            <div class="form-group">
+              <label for="register-name">Ad Soyad:</label>
+              <input type="text" class="form-control" id="register-name" placeholder="Ad Soyad" autocomplete="name">
+            </div>
+            <div class="form-group">
+              <label for="register-email">E-Posta:</label>
+              <input type="email" class="form-control" id="register-email" placeholder="ornek@mail.com" autocomplete="email">
+            </div>
+            <div class="form-group">
+              <label for="register-phone">Telefon:</label>
+              <input type="tel" class="form-control" id="register-phone" placeholder="(05XX) XXX-XX-XX" maxlength="16" autocomplete="tel">
+            </div>
+            <div class="form-group">
+              <label for="register-password">Şifre (en az 6 karakter):</label>
+              <input type="password" class="form-control" id="register-password" placeholder="••••••" autocomplete="new-password">
+            </div>
           </div>
-          <div class="form-group">
-            <label for="modal-user-phone">Telefon:</label>
-            <input type="tel" class="form-control" id="modal-user-phone" placeholder="(05XX) XXX-XX-XX" maxlength="16" autocomplete="tel">
-          </div>
+
+          <div id="auth-form-error" class="alert alert-danger d-none mb-0" role="alert"></div>
+        </div>
+        <div class="modal-footer border-0">
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">İptal</button>
+          <button type="button" class="btn btn-primary" id="auth-submit-btn">Giriş Yap</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Kiralama Başlatma Modalı -->
+  <div class="modal fade" id="rentalModal" tabindex="-1" role="dialog" aria-labelledby="rentalModalLabel" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content modal-rounded">
+        <div class="modal-header bg-primary text-white modal-header-rounded">
+          <h5 class="modal-title" id="rentalModalLabel">Kiralama Onayı</h5>
+          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Kapat">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-2"><strong>Araç ID:</strong> <span id="modal-arac-id">-</span></p>
+          <p class="mb-3 small text-muted">
+            <strong>Hesap:</strong> <span id="modal-auth-user">-</span>
+          </p>
           <div class="form-group">
             <label for="modal-mode">Sürüş Modu:</label>
             <select class="form-control" id="modal-mode">

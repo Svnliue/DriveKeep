@@ -3,10 +3,33 @@
 const API_URL = '/api';
 const AMASYA_LAT = 40.65;
 const AMASYA_LON = 35.84;
+const TOKEN_STORAGE_KEY = 'drivekeep_token';
 
+let currentUser = null;
+let authMode = 'login';
 let pendingRentalData = null;
 
-// HTML escaping helper to prevent XSS in Leaflet popups and dynamic strings
+function getAuthToken() {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+function setAuthToken(token) {
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+async function apiFetch(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const token = getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return fetch(`${API_URL}${path}`, { ...options, headers });
+}
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -20,14 +43,14 @@ function cleanModelName(name) {
   return name ? String(name).replace(/\s*\(\d+\)$/, '') : 'Bilinmiyor';
 }
 
-function showFormError(message) {
-  const el = document.getElementById('rental-form-error');
+function showBoxError(elementId, message) {
+  const el = document.getElementById(elementId);
   el.textContent = message;
   el.classList.remove('d-none');
 }
 
-function clearFormError() {
-  const el = document.getElementById('rental-form-error');
+function clearBoxError(elementId) {
+  const el = document.getElementById(elementId);
   el.textContent = '';
   el.classList.add('d-none');
 }
@@ -48,7 +71,131 @@ function initDarkMode() {
 }
 
 // ============================================================================
-// 2. Harita Başlatma (Amasya)
+// 2. Auth & RBAC UI
+// ============================================================================
+
+function renderAuthState() {
+  const guestControls = document.getElementById('auth-guest-controls');
+  const userControls = document.getElementById('auth-user-controls');
+
+  if (currentUser) {
+    guestControls.classList.remove('d-flex');
+    guestControls.classList.add('d-none');
+    userControls.classList.remove('d-none');
+    userControls.classList.add('d-flex');
+
+    const roleBadge = document.getElementById('header-user-role');
+    roleBadge.textContent = currentUser.rol === 'admin' ? 'ADMIN' : 'KULLANICI';
+    roleBadge.className =
+      currentUser.rol === 'admin' ? 'badge badge-warning px-2 py-1' : 'badge badge-info px-2 py-1';
+    document.getElementById('header-user-name').textContent = currentUser.adSoyad;
+  } else {
+    userControls.classList.remove('d-flex');
+    userControls.classList.add('d-none');
+    guestControls.classList.remove('d-none');
+    guestControls.classList.add('d-flex');
+  }
+}
+
+function setAuthModalMode(mode) {
+  authMode = mode;
+  clearBoxError('auth-form-error');
+  const isLogin = mode === 'login';
+
+  document.getElementById('tab-login-btn').classList.toggle('active', isLogin);
+  document.getElementById('tab-register-btn').classList.toggle('active', !isLogin);
+  document.getElementById('login-form-section').classList.toggle('d-none', !isLogin);
+  document.getElementById('register-form-section').classList.toggle('d-none', isLogin);
+  document.getElementById('authModalLabel').textContent = isLogin
+    ? 'DriveKeep Hesap Girişi'
+    : 'Yeni DriveKeep Hesabı';
+  document.getElementById('auth-submit-btn').textContent = isLogin ? 'Giriş Yap' : 'Kayıt Ol';
+}
+
+function openAuthModal(mode = 'login') {
+  setAuthModalMode(mode);
+  $('#authModal').modal('show');
+}
+
+async function restoreSession() {
+  if (!getAuthToken()) {
+    currentUser = null;
+    renderAuthState();
+    return;
+  }
+
+  try {
+    const res = await apiFetch('/auth/me');
+    if (!res.ok) {
+      setAuthToken(null);
+      currentUser = null;
+    } else {
+      const data = await res.json();
+      currentUser = data.user;
+    }
+  } catch {
+    currentUser = null;
+  }
+  renderAuthState();
+}
+
+async function submitAuthForm() {
+  clearBoxError('auth-form-error');
+  const btn = document.getElementById('auth-submit-btn');
+  btn.disabled = true;
+
+  try {
+    let endpoint = '/auth/login';
+    let payload;
+
+    if (authMode === 'login') {
+      payload = {
+        eposta: document.getElementById('login-email').value.trim(),
+        sifre: document.getElementById('login-password').value,
+      };
+    } else {
+      endpoint = '/auth/register';
+      payload = {
+        adSoyad: document.getElementById('register-name').value.trim(),
+        eposta: document.getElementById('register-email').value.trim(),
+        telefon: document.getElementById('register-phone').value.replace(/\D/g, ''),
+        sifre: document.getElementById('register-password').value,
+      };
+    }
+
+    const res = await fetch(`${API_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      showBoxError('auth-form-error', data.message || 'İşlem başarısız.');
+      return;
+    }
+
+    setAuthToken(data.token);
+    currentUser = data.user;
+    renderAuthState();
+    $('#authModal').modal('hide');
+    await Promise.all([loadDashboardData(), loadVehicleMarkers()]);
+  } catch {
+    showBoxError('auth-form-error', 'Sunucuya bağlanılamadı.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function logoutUser() {
+  setAuthToken(null);
+  currentUser = null;
+  renderAuthState();
+  loadDashboardData();
+}
+
+// ============================================================================
+// 3. Harita Başlatma (Amasya)
 // ============================================================================
 
 const bounds = L.latLngBounds(L.latLng(40.5, 35.7), L.latLng(40.8, 36.0));
@@ -132,13 +279,13 @@ function buildBatteryHtml(vehicle) {
 }
 
 // ============================================================================
-// 3. Araç İşaretçilerini Yükleme
+// 4. Araç İşaretçilerini Yükleme
 // ============================================================================
 
 async function loadVehicleMarkers() {
   markerLayer.clearLayers();
   try {
-    const response = await fetch(`${API_URL}/araclar/konum`);
+    const response = await apiFetch('/araclar/konum');
     if (!response.ok) throw new Error(`API Hatası: ${response.status}`);
 
     const vehicles = await response.json();
@@ -179,7 +326,7 @@ async function loadVehicleMarkers() {
 }
 
 // ============================================================================
-// 4. Harita Tıklama: En Yakın Müsait Araçları Bulma
+// 5. Harita Tıklama: En Yakın Müsait Araçları Bulma
 // ============================================================================
 
 map.on('click', async (e) => {
@@ -201,8 +348,8 @@ map.on('click', async (e) => {
   closestBox.textContent = 'En yakın araçlar yükleniyor...';
 
   try {
-    const response = await fetch(
-      `${API_URL}/araclar/yakin?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`
+    const response = await apiFetch(
+      `/araclar/yakin?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`
     );
     if (!response.ok) throw new Error(`API Hatası: ${response.status}`);
 
@@ -236,67 +383,41 @@ map.on('click', async (e) => {
 });
 
 // ============================================================================
-// 5. Kiralama Başlatma & Bitirme Modalları
+// 6. Kiralama Başlatma & Bitirme Modalları
 // ============================================================================
 
 function openRentalModal(aracId) {
-  clearFormError();
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+
+  clearBoxError('rental-form-error');
   document.getElementById('modal-arac-id').textContent = aracId;
-  document.getElementById('modal-user-name').value = '';
-  document.getElementById('modal-user-email').value = '';
-  document.getElementById('modal-user-phone').value = '';
+  document.getElementById('modal-auth-user').textContent = `${currentUser.adSoyad} (${currentUser.eposta})`;
   document.getElementById('modal-mode').value = 'Standart';
-  document.getElementById('email-quick-list').innerHTML = '';
   $('#rentalModal').modal('show');
 }
 
 async function confirmRentalModal() {
-  clearFormError();
+  clearBoxError('rental-form-error');
 
   const aracId = Number.parseInt(document.getElementById('modal-arac-id').textContent, 10);
-  const userName = document.getElementById('modal-user-name').value.trim();
-  const userEmailInput = document.getElementById('modal-user-email').value.trim();
-  const userPhoneRaw = document.getElementById('modal-user-phone').value.replace(/\D/g, '');
   const surusModu = document.getElementById('modal-mode').value;
-
-  if (userName.length < 2) {
-    showFormError('Lütfen ad soyad bilginizi giriniz.');
-    return;
-  }
-
-  let finalEmail = userEmailInput;
-  if (!finalEmail) {
-    showFormError('Lütfen e-posta adresinizi giriniz.');
-    return;
-  }
-  if (!finalEmail.includes('@')) {
-    finalEmail += '@gmail.com';
-  }
-
-  if (userPhoneRaw.length !== 11 || !userPhoneRaw.startsWith('0')) {
-    showFormError('Lütfen 11 haneli telefon numaranızı eksiksiz giriniz (05XXXXXXXXX).');
-    return;
-  }
 
   const submitBtn = document.getElementById('confirm-rental-btn');
   submitBtn.disabled = true;
 
   try {
-    const res = await fetch(`${API_URL}/kiralamalar/baslat`, {
+    const res = await apiFetch('/kiralamalar/baslat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        aracId,
-        userName,
-        userEmail: finalEmail,
-        userPhone: userPhoneRaw,
-        surusModu,
-      }),
+      body: JSON.stringify({ aracId, surusModu }),
     });
 
     const data = await res.json();
     if (!res.ok) {
-      showFormError(data.message || `Sunucu hatası (${res.status})`);
+      showBoxError('rental-form-error', data.message || `Sunucu hatası (${res.status})`);
       return;
     }
 
@@ -305,16 +426,16 @@ async function confirmRentalModal() {
     document.getElementById('success-kiralama-id').textContent = data.kiralamaId ?? '-';
     document.getElementById('success-arac-id').textContent = data.aracId ?? aracId;
     document.getElementById('success-drive-mode').textContent = data.surusModu ?? surusModu;
-    document.getElementById('success-user-name').textContent = userName;
-    document.getElementById('success-user-email').textContent = finalEmail;
-    document.getElementById('success-user-phone').textContent = userPhoneRaw;
+    document.getElementById('success-user-name').textContent = currentUser.adSoyad;
+    document.getElementById('success-user-email').textContent = currentUser.eposta;
+    document.getElementById('success-user-phone').textContent = currentUser.telefon || '-';
     document.getElementById('success-start-time').textContent = new Date().toLocaleString('tr-TR');
 
     $('#successModal').modal('show');
     await Promise.all([loadDashboardData(), loadVehicleMarkers()]);
   } catch (err) {
     console.error('Kiralama başlatma hatası:', err);
-    showFormError('Sunucuya bağlanılamadı. Lütfen tekrar deneyin.');
+    showBoxError('rental-form-error', 'Sunucuya bağlanılamadı. Lütfen tekrar deneyin.');
   } finally {
     submitBtn.disabled = false;
   }
@@ -335,7 +456,7 @@ async function confirmEndRental() {
   confirmBtn.disabled = true;
 
   try {
-    const res = await fetch(`${API_URL}/kiralamalar/bitir`, {
+    const res = await apiFetch('/kiralamalar/bitir', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -367,23 +488,36 @@ async function confirmEndRental() {
 }
 
 // ============================================================================
-// 6. Dashboard Verilerini Yükleme (DOM API ile XSS-güvenli)
+// 7. Dashboard Verilerini Yükleme
 // ============================================================================
 
 async function loadDashboardData() {
   try {
-    const [activeRentals, completedRentals, lowBatteryVehicles] = await Promise.all([
-      fetch(`${API_URL}/kiralamalar/aktif`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetch(`${API_URL}/kiralamalar/gecmis`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetch(`${API_URL}/bakim/dusuk-batarya`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    ]);
+    const lowBatteryVehicles = await apiFetch('/bakim/dusuk-batarya')
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => []);
+
+    let activeRentals = [];
+    let completedRentals = [];
+
+    if (currentUser) {
+      [activeRentals, completedRentals] = await Promise.all([
+        apiFetch('/kiralamalar/aktif').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+        apiFetch('/kiralamalar/gecmis').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      ]);
+    }
 
     // 1. Kiralama Geçmişi
     document.getElementById('completed-rentals-count').textContent = completedRentals.length;
     const completedContainer = document.getElementById('completed-rental-list-container');
     completedContainer.textContent = '';
 
-    if (completedRentals.length > 0) {
+    if (!currentUser) {
+      const msg = document.createElement('div');
+      msg.className = 'p-2 text-muted small';
+      msg.textContent = 'Kiralama geçmişinizi görmek için giriş yapın.';
+      completedContainer.appendChild(msg);
+    } else if (completedRentals.length > 0) {
       const ul = document.createElement('ul');
       ul.className = 'list-group list-group-flush mt-2';
 
@@ -418,7 +552,13 @@ async function loadDashboardData() {
     const tbody = document.querySelector('#active-rentals-table tbody');
     tbody.textContent = '';
 
-    if (activeRentals.length === 0) {
+    if (!currentUser) {
+      const row = tbody.insertRow();
+      const cell = row.insertCell();
+      cell.colSpan = 7;
+      cell.className = 'text-center text-muted py-3';
+      cell.textContent = 'Aktif kiralamalarınızı görmek ve araç kiralamak için giriş yapın.';
+    } else if (activeRentals.length === 0) {
       const row = tbody.insertRow();
       const cell = row.insertCell();
       cell.colSpan = 7;
@@ -487,11 +627,42 @@ async function loadDashboardData() {
 }
 
 // ============================================================================
-// 7. Form Giriş Yardımcıları ve Event Dinleyicileri
+// 8. Event Dinleyicileri
 // ============================================================================
 
-function initFormListeners() {
-  // Event delegation for Leaflet popup "Kirala" button
+function initEventListeners() {
+  document.getElementById('open-login-btn').addEventListener('click', () => openAuthModal('login'));
+  document.getElementById('open-register-btn').addEventListener('click', () => openAuthModal('register'));
+  document.getElementById('tab-login-btn').addEventListener('click', () => setAuthModalMode('login'));
+  document.getElementById('tab-register-btn').addEventListener('click', () => setAuthModalMode('register'));
+  document.getElementById('auth-submit-btn').addEventListener('click', submitAuthForm);
+  document.getElementById('logout-btn').addEventListener('click', logoutUser);
+
+  document.getElementById('fill-demo-user').addEventListener('click', () => {
+    document.getElementById('login-email').value = 'ayse.yilmaz@example.com';
+    document.getElementById('login-password').value = 'Demo123!';
+  });
+
+  document.getElementById('fill-demo-admin').addEventListener('click', () => {
+    document.getElementById('login-email').value = 'admin@drivekeep.local';
+    document.getElementById('login-password').value = 'Admin123!';
+  });
+
+  // Telefon maskeleme (kayıt ekranı)
+  document.getElementById('register-phone').addEventListener('input', (e) => {
+    let digits = e.target.value.replace(/\D/g, '');
+    if (digits.length > 0 && digits[0] !== '0') digits = '0' + digits;
+    digits = digits.substring(0, 11);
+
+    let formatted = '';
+    if (digits.length > 0) formatted += '(' + digits.substring(0, 4);
+    if (digits.length >= 5) formatted += ') ' + digits.substring(4, 7);
+    if (digits.length >= 8) formatted += '-' + digits.substring(7, 9);
+    if (digits.length >= 10) formatted += '-' + digits.substring(9, 11);
+    e.target.value = formatted;
+  });
+
+  // Leaflet popup "Kirala" delegation
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('.rent-vehicle-btn');
     if (btn) {
@@ -508,80 +679,20 @@ function initFormListeners() {
   document.getElementById('close-end-rental-btn').addEventListener('click', () => {
     $('#endRentalSuccessModal').modal('hide');
   });
-
-  // İsim formatlama
-  document.getElementById('modal-user-name').addEventListener('input', (e) => {
-    e.target.value = e.target.value
-      .split(' ')
-      .map((w) => (w ? w.charAt(0).toLocaleUpperCase('tr-TR') + w.slice(1).toLocaleLowerCase('tr-TR') : w))
-      .join(' ');
-  });
-
-  // E-posta boşluk engelleme + hızlı domain tamamlama
-  const emailInput = document.getElementById('modal-user-email');
-  const quickList = document.getElementById('email-quick-list');
-  const domains = ['@gmail.com', '@hotmail.com', '@outlook.com', '@icloud.com'];
-
-  emailInput.addEventListener('keydown', (e) => {
-    if (e.key === ' ') e.preventDefault();
-  });
-
-  emailInput.addEventListener('input', () => {
-    if (emailInput.value.includes(' ')) {
-      emailInput.value = emailInput.value.replace(/\s/g, '');
-    }
-
-    const val = emailInput.value;
-    quickList.textContent = '';
-
-    if (val.length > 0 && !val.includes('@')) {
-      domains.forEach((domain) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'btn btn-sm btn-outline-primary rounded-pill';
-        btn.textContent = domain;
-        btn.addEventListener('mousedown', (event) => {
-          event.preventDefault();
-          emailInput.value = val + domain;
-          quickList.textContent = '';
-        });
-        quickList.appendChild(btn);
-      });
-    }
-  });
-
-  emailInput.addEventListener('blur', () => {
-    setTimeout(() => {
-      quickList.textContent = '';
-    }, 150);
-  });
-
-  // Telefon maskeleme: (0XXX) XXX-XX-XX
-  document.getElementById('modal-user-phone').addEventListener('input', (e) => {
-    let digits = e.target.value.replace(/\D/g, '');
-    if (digits.length > 0 && digits[0] !== '0') {
-      digits = '0' + digits;
-    }
-    digits = digits.substring(0, 11);
-
-    let formatted = '';
-    if (digits.length > 0) formatted += '(' + digits.substring(0, 4);
-    if (digits.length >= 5) formatted += ') ' + digits.substring(4, 7);
-    if (digits.length >= 8) formatted += '-' + digits.substring(7, 9);
-    if (digits.length >= 10) formatted += '-' + digits.substring(9, 11);
-
-    e.target.value = formatted;
-  });
 }
 
 // ============================================================================
-// 8. Uygulama Başlatma
+// 9. Başlatma
 // ============================================================================
 
-initDarkMode();
-initFormListeners();
-loadVehicleMarkers();
-loadDashboardData();
+async function bootstrap() {
+  initDarkMode();
+  initEventListeners();
+  await restoreSession();
+  await Promise.all([loadVehicleMarkers(), loadDashboardData()]);
 
-setInterval(loadVehicleMarkers, 60000);
-setInterval(loadDashboardData, 30000);
+  setInterval(loadVehicleMarkers, 60000);
+  setInterval(loadDashboardData, 30000);
+}
+
+bootstrap();

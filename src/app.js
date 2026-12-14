@@ -4,6 +4,8 @@ const cors = require('cors');
 const helmet = require('helmet');
 
 const defaultDb = require('./config/db');
+const { createAuthMiddleware } = require('./middleware/auth');
+const createAuthRouter = require('./routes/auth');
 const createVehiclesRouter = require('./routes/vehicles');
 const createRentalsRouter = require('./routes/rentals');
 const createMaintenanceRouter = require('./routes/maintenance');
@@ -21,7 +23,6 @@ function buildCorsOptions(env = process.env) {
 
   return {
     origin(origin, callback) {
-      // Allow same-origin requests / server-to-server tools without Origin header
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
@@ -32,6 +33,7 @@ function buildCorsOptions(env = process.env) {
 
 function createApp({ db = defaultDb, env = process.env } = {}) {
   const app = express();
+  const auth = createAuthMiddleware(env);
 
   // Security headers (CSP disabled for external OSM tiles & CDN styles/scripts)
   app.use(helmet({ contentSecurityPolicy: false }));
@@ -53,8 +55,9 @@ function createApp({ db = defaultDb, env = process.env } = {}) {
   });
 
   // Feature routers
+  app.use('/api/auth', createAuthRouter(db, { authenticate: auth.authenticate, env }));
   app.use('/api/araclar', createVehiclesRouter(db));
-  app.use('/api/kiralamalar', createRentalsRouter(db));
+  app.use('/api/kiralamalar', createRentalsRouter(db, { authenticate: auth.authenticate }));
   app.use('/api/bakim', createMaintenanceRouter(db));
 
   // API 404 & centralized error handler
