@@ -9,7 +9,7 @@ const {
 } = require('../utils/validation');
 const { checkPointGeofence } = require('../utils/geofence');
 
-function createRentalsRouter(db, { authenticate }) {
+function createRentalsRouter(db, { authenticate, realtimeHub = null }) {
   const router = express.Router();
 
   // GET /api/kiralamalar/aktif - Admin sees all active rentals; user sees their own
@@ -118,6 +118,16 @@ function createRentalsRouter(db, { authenticate }) {
 
       await client.query('COMMIT');
 
+      if (realtimeHub) {
+        realtimeHub.broadcast('rental:started', {
+          kiralamaId,
+          kullaniciId,
+          aracId,
+          surusModu,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
       res.status(201).json({
         success: true,
         message: 'Kiralama başarıyla başlatıldı.',
@@ -207,7 +217,7 @@ function createRentalsRouter(db, { authenticate }) {
     );
     const sureDakika = calculateDurationMinutes(sureSaniye);
 
-    res.json({
+    const responsePayload = {
       message: 'Kiralama başarıyla bitirildi.',
       kiralamaId: Number(rentalData.kiralama_id),
       aracId: Number(rentalData.arac_id),
@@ -218,7 +228,17 @@ function createRentalsRouter(db, { authenticate }) {
           : null,
       baslangic_zamani: rentalData.baslangic_zamani,
       bitis_zamani: rentalData.bitis_zamani,
-    });
+    };
+
+    if (realtimeHub) {
+      realtimeHub.broadcast('rental:ended', {
+        kiralamaId: responsePayload.kiralamaId,
+        aracId: responsePayload.aracId,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    res.json(responsePayload);
   });
 
   return router;

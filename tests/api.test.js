@@ -92,7 +92,9 @@ describe('DriveKeep API security & static hosting', () => {
     const res = await fetch(`${baseUrl}/api/health`);
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.deepEqual(body, { status: 'ok', database: 'connected' });
+    assert.equal(body.status, 'ok');
+    assert.equal(body.database, 'connected');
+    assert.equal(typeof body.sseClients, 'number');
   });
 
   it('returns 404 JSON for unknown /api routes', async () => {

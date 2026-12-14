@@ -350,3 +350,18 @@ body.dark-mode .alert-light {
   border: 2px solid #dc3545;
 }
 
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  vertical-align: middle;
+}
+
+.live-dot-connected {
+  background-color: #a3f7bf;
+  box-shadow: 0 0 6px #a3f7bf;
+}
+
+

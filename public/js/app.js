@@ -318,44 +318,57 @@ function buildBatteryHtml(vehicle) {
 // 4. Araç İşaretçilerini Yükleme
 // ============================================================================
 
+const vehicleMarkersById = new Map();
+
+function upsertVehicleMarker(vehicle) {
+  const icon = createVehicleIcon(vehicle);
+  const isRented = vehicle.durum === 'kiralandi';
+  const isInMaintenance = vehicle.durum === 'bakim';
+  const isLowBattery =
+    vehicle.tur_adi === 'Scooter' &&
+    vehicle.batarya_seviyesi !== null &&
+    Number(vehicle.batarya_seviyesi) <= 20;
+
+  const safeModel = escapeHtml(cleanModelName(vehicle.model));
+  const safeId = escapeHtml(vehicle.arac_id);
+  const safeType = escapeHtml(vehicle.tur_adi);
+  const baseInfo = `<b>${safeModel} (ID: ${safeId})</b><br>Tür: ${safeType}${buildBatteryHtml(vehicle)}`;
+
+  let marker = vehicleMarkersById.get(Number(vehicle.arac_id));
+  if (marker) {
+    marker.setLatLng([vehicle.enlem, vehicle.boylam]);
+    marker.setIcon(icon);
+    marker.unbindTooltip();
+    marker.unbindPopup();
+  } else {
+    marker = L.marker([vehicle.enlem, vehicle.boylam], { icon });
+    marker.addTo(markerLayer);
+    vehicleMarkersById.set(Number(vehicle.arac_id), marker);
+  }
+
+  if (!isRented && !isInMaintenance && !isLowBattery) {
+    const popupHtml = `${baseInfo}<button type="button" class="btn btn-sm btn-danger mt-2 rent-vehicle-btn" data-arac-id="${safeId}">Kirala</button>`;
+    marker.bindPopup(popupHtml);
+  } else if (isInMaintenance) {
+    marker.bindTooltip(`Bakımda (ID: ${safeId})`, { direction: 'auto' });
+    marker.bindPopup(`${baseInfo}<div class="text-dark font-weight-bold mt-1">BAKIMDA. Kiralanamaz.</div>`);
+  } else if (isRented) {
+    marker.bindTooltip(`Kirada: ${safeModel} (${safeType}) (ID: ${safeId})`, { direction: 'auto' });
+    marker.bindPopup(`${baseInfo}<div class="text-secondary font-weight-bold mt-1">Şu anda kirada.</div>`);
+  } else {
+    marker.bindPopup(`${baseInfo}<div class="text-warning font-weight-bold mt-1">BATARYA DÜŞÜK! Kiralanamaz.</div>`);
+  }
+}
+
 async function loadVehicleMarkers() {
   markerLayer.clearLayers();
+  vehicleMarkersById.clear();
   try {
     const response = await apiFetch('/araclar/konum');
     if (!response.ok) throw new Error(`API Hatası: ${response.status}`);
 
     const vehicles = await response.json();
-
-    vehicles.forEach((vehicle) => {
-      const icon = createVehicleIcon(vehicle);
-      const isRented = vehicle.durum === 'kiralandi';
-      const isInMaintenance = vehicle.durum === 'bakim';
-      const isLowBattery =
-        vehicle.tur_adi === 'Scooter' &&
-        vehicle.batarya_seviyesi !== null &&
-        Number(vehicle.batarya_seviyesi) <= 20;
-
-      const marker = L.marker([vehicle.enlem, vehicle.boylam], { icon });
-      const safeModel = escapeHtml(cleanModelName(vehicle.model));
-      const safeId = escapeHtml(vehicle.arac_id);
-      const safeType = escapeHtml(vehicle.tur_adi);
-      const baseInfo = `<b>${safeModel} (ID: ${safeId})</b><br>Tür: ${safeType}${buildBatteryHtml(vehicle)}`;
-
-      if (!isRented && !isInMaintenance && !isLowBattery) {
-        const popupHtml = `${baseInfo}<button type="button" class="btn btn-sm btn-danger mt-2 rent-vehicle-btn" data-arac-id="${safeId}">Kirala</button>`;
-        marker.bindPopup(popupHtml);
-      } else if (isInMaintenance) {
-        marker.bindTooltip(`Bakımda (ID: ${safeId})`, { direction: 'auto' });
-        marker.bindPopup(`${baseInfo}<div class="text-dark font-weight-bold mt-1">BAKIMDA. Kiralanamaz.</div>`);
-      } else if (isRented) {
-        marker.bindTooltip(`Kirada: ${safeModel} (${safeType}) (ID: ${safeId})`, { direction: 'auto' });
-        marker.bindPopup(`${baseInfo}<div class="text-secondary font-weight-bold mt-1">Şu anda kirada.</div>`);
-      } else {
-        marker.bindPopup(`${baseInfo}<div class="text-warning font-weight-bold mt-1">BATARYA DÜŞÜK! Kiralanamaz.</div>`);
-      }
-
-      marker.addTo(markerLayer);
-    });
+    vehicles.forEach(upsertVehicleMarker);
   } catch (error) {
     console.error('Marker yüklenirken hata:', error);
   }
@@ -764,16 +777,53 @@ function initEventListeners() {
 }
 
 // ============================================================================
-// 9. Başlatma
+// 9. Canlı SSE Akışı ve Başlatma
 // ============================================================================
+
+function setLiveBadge(connected) {
+  const badge = document.getElementById('live-status-badge');
+  if (!badge) return;
+  badge.className = connected ? 'badge badge-success px-2 py-1' : 'badge badge-secondary px-2 py-1';
+  badge.innerHTML = connected
+    ? '<span class="live-dot live-dot-connected mr-1"></span>Canlı Akış'
+    : '<span class="live-dot mr-1"></span>Yeniden Bağlanıyor...';
+}
+
+function initRealtimeStream() {
+  if (typeof EventSource === 'undefined') return;
+  const source = new EventSource(`${API_URL}/stream`);
+
+  source.addEventListener('connected', () => setLiveBadge(true));
+  source.addEventListener('open', () => setLiveBadge(true));
+  source.addEventListener('error', () => setLiveBadge(false));
+
+  source.addEventListener('vehicle:updated', (event) => {
+    try {
+      const vehicle = JSON.parse(event.data);
+      upsertVehicleMarker(vehicle);
+    } catch (err) {
+      console.error('SSE vehicle:updated parse hatası:', err);
+    }
+  });
+
+  const handleFleetRefresh = () => {
+    loadVehicleMarkers();
+    loadDashboardData();
+  };
+
+  source.addEventListener('rental:started', handleFleetRefresh);
+  source.addEventListener('rental:ended', handleFleetRefresh);
+  source.addEventListener('fleet:updated', handleFleetRefresh);
+}
 
 async function bootstrap() {
   initDarkMode();
   initEventListeners();
   await restoreSession();
   await Promise.all([loadGeofenceZones(), loadVehicleMarkers(), loadDashboardData()]);
+  initRealtimeStream();
 
-  setInterval(loadVehicleMarkers, 60000);
+  // Fallback periodic refresh for active rental minute/price updates
   setInterval(loadDashboardData, 30000);
 }
 
