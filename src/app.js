@@ -1,0 +1,70 @@
+const path = require('path');
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+
+const defaultDb = require('./config/db');
+const createVehiclesRouter = require('./routes/vehicles');
+const createRentalsRouter = require('./routes/rentals');
+const createMaintenanceRouter = require('./routes/maintenance');
+const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
+
+function buildCorsOptions(env = process.env) {
+  const rawOrigins = env.CORS_ORIGIN;
+  if (!rawOrigins || rawOrigins.trim() === '*') {
+    return { origin: true };
+  }
+  const allowedOrigins = rawOrigins
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return {
+    origin(origin, callback) {
+      // Allow same-origin requests / server-to-server tools without Origin header
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+  };
+}
+
+function createApp({ db = defaultDb, env = process.env } = {}) {
+  const app = express();
+
+  // Security headers (CSP disabled for external OSM tiles & CDN styles/scripts)
+  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(cors(buildCorsOptions(env)));
+  app.use(express.json({ limit: '16kb' }));
+
+  // Serve ONLY the public/ directory so backend source, SQL, and .env are never exposed
+  const publicDir = path.join(__dirname, '..', 'public');
+  app.use(express.static(publicDir));
+
+  // Lightweight health check endpoint
+  app.get('/api/health', async (req, res) => {
+    try {
+      await db.query('SELECT 1');
+      res.json({ status: 'ok', database: 'connected' });
+    } catch {
+      res.status(503).json({ status: 'degraded', database: 'disconnected' });
+    }
+  });
+
+  // Feature routers
+  app.use('/api/araclar', createVehiclesRouter(db));
+  app.use('/api/kiralamalar', createRentalsRouter(db));
+  app.use('/api/bakim', createMaintenanceRouter(db));
+
+  // API 404 & centralized error handler
+  app.use('/api', notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}
+
+module.exports = {
+  createApp,
+  buildCorsOptions,
+};
