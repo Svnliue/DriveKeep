@@ -281,7 +281,6 @@ L.control
 
 const zoneLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
-const nearestVehicleGroup = L.layerGroup().addTo(map);
 const locationMarkerGroup = L.layerGroup().addTo(map);
 
 function getZoneStyle(zoneType) {
@@ -539,7 +538,6 @@ async function loadVehicleMarkers() {
 // ============================================================================
 
 map.on('click', async (e) => {
-  nearestVehicleGroup.clearLayers();
   locationMarkerGroup.clearLayers();
 
   const { lat, lng: lon } = e.latlng;
@@ -598,14 +596,6 @@ map.on('click', async (e) => {
     ul.className = 'dk-list';
 
     closestVehicles.forEach((v, index) => {
-      L.circle([v.enlem, v.boylam], {
-        radius: 110,
-        color: '#059669',
-        weight: 1.5,
-        fillColor: '#10b981',
-        fillOpacity: 0.14,
-      }).addTo(nearestVehicleGroup);
-
       const li = document.createElement('li');
       li.className = 'dk-list-item dk-list-item--clickable';
       li.title = 'Haritada araca git';
