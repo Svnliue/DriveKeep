@@ -330,14 +330,15 @@ async function loadGeofenceZones() {
     zones.forEach((zone) => {
       if (!zone.geojson) return;
       const baseStyle = getZoneStyle(zone.bolge_tipi);
+      const isInteractive = zone.bolge_tipi !== 'hizmet_alani';
       const layer = L.geoJSON(zone.geojson, {
+        interactive: isInteractive,
         style: () => baseStyle,
       });
 
-      const speedText = zone.max_hiz_kmh ? ` · Maks. ${escapeHtml(zone.max_hiz_kmh)} km/s` : '';
-      layer.bindTooltip(`<strong>${escapeHtml(zone.bolge_adi)}</strong>${speedText}`, { sticky: true });
-
-      if (zone.bolge_tipi !== 'hizmet_alani') {
+      if (isInteractive) {
+        const speedText = zone.max_hiz_kmh ? ` · Maks. ${escapeHtml(zone.max_hiz_kmh)} km/s` : '';
+        layer.bindTooltip(`<strong>${escapeHtml(zone.bolge_adi)}</strong>${speedText}`, { sticky: true });
         layer.on('mouseover', () => layer.setStyle({ fillOpacity: baseStyle.fillOpacity + 0.12, weight: 2.5 }));
         layer.on('mouseout', () => layer.setStyle(baseStyle));
       }
