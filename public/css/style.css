@@ -1041,6 +1041,221 @@ body.dark-mode .leaflet-tile-pane {
 .dk-kpi-value--sky { color: var(--sky); }
 .dk-kpi-value--warn { color: var(--amber); }
 
+/* Admin Sub-Tabs & Service Center Cards */
+.dk-admin-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.dk-admin-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.dk-admin-tab.is-active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.dk-service-teams-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dk-team-card {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dk-team-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.dk-team-meta {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.dk-team-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.dk-team-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.dk-team-link:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  text-decoration: none;
+}
+
+@media (max-width: 960px) {
+  .dk-service-teams-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dk-action-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dk-btn--outline {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  padding: 4px 10px;
+  font-size: 0.76rem;
+}
+
+.dk-btn--outline:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.dk-sim-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.dk-sim-info {
+  flex: 1 1 320px;
+}
+
+.dk-sim-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.dk-sim-desc {
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.dk-sim-switch {
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.dk-ops-feed {
+  max-height: 300px;
+  overflow-y: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.dk-ops-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dk-ops-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.82rem;
+}
+
+.dk-ops-item:last-child {
+  border-bottom: none;
+}
+
+.dk-ops-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.dk-ops-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex-shrink: 0;
+  background: var(--sky, #0284c7);
+}
+
+.dk-ops-dot--success {
+  background: var(--brand);
+}
+
+.dk-ops-dot--warning {
+  background: #d97706;
+}
+
+.dk-ops-dot--danger {
+  background: #e11d48;
+}
+
+.dk-ops-time {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 /* ============================================================================
    Modals (Clean Surface Overrides over Bootstrap Modal)
    ============================================================================ */

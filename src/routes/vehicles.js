@@ -86,6 +86,48 @@ function createVehiclesRouter(db) {
     res.json(rows);
   });
 
+  // GET /api/araclar/:id/rota?limit=50 - Chronological GPS track for map polyline
+  router.get('/:id/rota', async (req, res) => {
+    const aracId = parsePositiveInt(req.params.id);
+    if (!aracId) {
+      throw new HttpError(400, 'Geçerli bir Araç ID gereklidir.');
+    }
+
+    let limit = 50;
+    if (req.query.limit !== undefined) {
+      const parsedLimit = parsePositiveInt(req.query.limit);
+      if (!parsedLimit || parsedLimit > 200) {
+        throw new HttpError(400, 'limit parametresi 1 ile 200 arasında tam sayı olmalıdır.');
+      }
+      limit = parsedLimit;
+    }
+
+    const sqlQuery = `
+      SELECT enlem, boylam, zaman_damgasi
+      FROM (
+        SELECT
+          public.ST_Y(geometri) AS enlem,
+          public.ST_X(geometri) AS boylam,
+          zaman_damgasi
+        FROM public.konumtakip
+        WHERE arac_id = $1
+        ORDER BY zaman_damgasi DESC
+        LIMIT $2
+      ) AS recent
+      ORDER BY zaman_damgasi ASC;
+    `;
+
+    const { rows } = await db.query(sqlQuery, [aracId, limit]);
+    res.json({
+      aracId,
+      points: rows.map((r) => ({
+        lat: Number(r.enlem),
+        lon: Number(r.boylam),
+        timestamp: r.zaman_damgasi,
+      })),
+    });
+  });
+
   return router;
 }
 

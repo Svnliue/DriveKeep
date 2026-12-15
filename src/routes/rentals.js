@@ -9,7 +9,7 @@ const {
 } = require('../utils/validation');
 const { checkPointGeofence } = require('../utils/geofence');
 
-function createRentalsRouter(db, { authenticate, realtimeHub = null }) {
+function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog = null }) {
   const router = express.Router();
 
   // GET /api/kiralamalar/aktif - Admin sees all active rentals; user sees their own
@@ -127,6 +127,14 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null }) {
           timestamp: new Date().toISOString(),
         });
       }
+      if (opsEventLog) {
+        opsEventLog.record(
+          'rental:started',
+          'info',
+          `${req.user.adSoyad || `Kullanıcı #${kullaniciId}`}, Araç #${aracId} için sürüş başlattı (${surusModu}).`,
+          { kiralamaId, kullaniciId, aracId, surusModu }
+        );
+      }
 
       res.status(201).json({
         success: true,
@@ -186,6 +194,14 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null }) {
     if (coords) {
       const geofence = await checkPointGeofence(db, coords.lat, coords.lon);
       if (!geofence.canPark) {
+        if (opsEventLog) {
+          opsEventLog.record(
+            'geofence:blocked',
+            'warning',
+            `Geofence Engeli: Kiralama #${kiralamaId} (Araç #${record.arac_id}) park denemesi reddedildi — ${geofence.reason}`,
+            { kiralamaId, aracId: Number(record.arac_id), lat: coords.lat, lon: coords.lon }
+          );
+        }
         throw new HttpError(422, geofence.reason);
       }
     }
@@ -267,6 +283,18 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null }) {
         aracId: responsePayload.aracId,
         timestamp: new Date().toISOString(),
       });
+    }
+    if (opsEventLog) {
+      opsEventLog.record(
+        'rental:ended',
+        'success',
+        `Kiralama #${responsePayload.kiralamaId} (Araç #${responsePayload.aracId}) sonlandırıldı (${sureDakika} dk · ${responsePayload.toplamUcret || '0.00 TL'}).`,
+        {
+          kiralamaId: responsePayload.kiralamaId,
+          aracId: responsePayload.aracId,
+          sureDakika,
+        }
+      );
     }
 
     res.json(responsePayload);

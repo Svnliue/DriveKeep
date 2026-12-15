@@ -4,7 +4,10 @@ const { parsePositiveInt, parseCoordinates, formatPriceTL } = require('../utils/
 
 const ADMIN_ALLOWED_STATUSES = new Set(['bos', 'bakim']);
 
-function createAdminRouter(db, { authenticate, requireRole, realtimeHub = null }) {
+function createAdminRouter(
+  db,
+  { authenticate, requireRole, realtimeHub = null, opsEventLog = null, demoSimulator = null }
+) {
   const router = express.Router();
   router.use(authenticate, requireRole('admin'));
 
@@ -99,6 +102,14 @@ function createAdminRouter(db, { authenticate, requireRole, realtimeHub = null }
           aracId: Number(newVehicle.arac_id),
         });
       }
+      if (opsEventLog) {
+        opsEventLog.record(
+          'fleet:created',
+          'info',
+          `Filoya yeni araç eklendi: ${newVehicle.model} (#${newVehicle.arac_id}).`,
+          { aracId: Number(newVehicle.arac_id) }
+        );
+      }
 
       res.status(201).json({
         message: 'Yeni araç filoya eklendi.',
@@ -147,6 +158,14 @@ function createAdminRouter(db, { authenticate, requireRole, realtimeHub = null }
     if (realtimeHub) {
       realtimeHub.broadcast('fleet:updated', { action: 'status_changed', aracId });
     }
+    if (opsEventLog) {
+      opsEventLog.record(
+        'fleet:status_changed',
+        yeniDurum === 'bakim' ? 'warning' : 'success',
+        `${updated.rows[0].model} (#${aracId}) durumu '${yeniDurum}' olarak güncellendi.`,
+        { aracId, durum: yeniDurum }
+      );
+    }
 
     res.json({
       message: `Araç durumu '${yeniDurum}' olarak güncellendi.`,
@@ -189,10 +208,55 @@ function createAdminRouter(db, { authenticate, requireRole, realtimeHub = null }
     if (realtimeHub) {
       realtimeHub.broadcast('fleet:updated', { action: 'charged', aracId });
     }
+    if (opsEventLog) {
+      opsEventLog.record(
+        'fleet:charged',
+        'success',
+        `${updated.rows[0].model} (#${aracId}) bataryası %${Math.round(level)} seviyesine şarj edildi.`,
+        { aracId, bataryaSeviyesi: Number(level.toFixed(2)) }
+      );
+    }
 
     res.json({
       message: `Araç bataryası %${Math.round(level)} seviyesine getirildi.`,
       arac: updated.rows[0],
+    });
+  });
+
+  // GET /api/admin/simulasyon - Demo traffic status & recent live ops events
+  router.get('/simulasyon', (req, res) => {
+    const status = demoSimulator
+      ? demoSimulator.getStatus()
+      : { active: false, intervalMs: 7000 };
+    res.json({
+      ...status,
+      events: opsEventLog ? opsEventLog.list() : [],
+    });
+  });
+
+  // POST /api/admin/simulasyon - Toggle live demo traffic ON/OFF
+  router.post('/simulasyon', (req, res) => {
+    const body = req.body || {};
+    if (typeof body.active !== 'boolean') {
+      throw new HttpError(400, "'active' alanı boolean (true/false) olmalıdır.");
+    }
+    if (!demoSimulator) {
+      throw new HttpError(503, 'Demo simülatör servisi bu ortamda aktif değil.');
+    }
+
+    if (body.active) {
+      demoSimulator.start();
+    } else {
+      demoSimulator.stop();
+    }
+
+    const status = demoSimulator.getStatus();
+    res.json({
+      message: status.active
+        ? 'Canlı demo trafiği başlatıldı.'
+        : 'Canlı demo trafiği durduruldu.',
+      ...status,
+      events: opsEventLog ? opsEventLog.list() : [],
     });
   });
 

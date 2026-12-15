@@ -78,6 +78,27 @@ WHERE NOT EXISTS (
     SELECT 1 FROM public.konumtakip k WHERE k.arac_id = v.arac_id
 );
 
+-- 4b. Sample Route Breadcrumbs for Active & Completed Rides (Polyline Demo)
+INSERT INTO public.konumtakip (arac_id, zaman_damgasi, geometri)
+SELECT v.arac_id, CURRENT_TIMESTAMP - v.ago, public.ST_SetSRID(public.ST_MakePoint(v.lng, v.lat), 4326)
+FROM (VALUES
+    (2,  INTERVAL '11 minutes', 40.654200, 35.836500),
+    (2,  INTERVAL '8 minutes',  40.655600, 35.838400),
+    (2,  INTERVAL '5 minutes',  40.656900, 35.840200),
+    (2,  INTERVAL '2 minutes',  40.658000, 35.842000),
+    (5,  INTERVAL '20 minutes', 40.656200, 35.829000),
+    (5,  INTERVAL '14 minutes', 40.657800, 35.831200),
+    (5,  INTERVAL '7 minutes',  40.659100, 35.833400),
+    (5,  INTERVAL '2 minutes',  40.660000, 35.835000),
+    (13, INTERVAL '7 minutes',  40.649800, 35.826000),
+    (13, INTERVAL '4 minutes',  40.651000, 35.828400),
+    (13, INTERVAL '1 minute',   40.652000, 35.830500),
+    (1,  INTERVAL '2 days',     40.651500, 35.839000),
+    (1,  INTERVAL '47 hours 52 minutes', 40.653400, 35.842200),
+    (1,  INTERVAL '47 hours 45 minutes', 40.655000, 35.845000)
+) AS v(arac_id, ago, lat, lng)
+WHERE (SELECT COUNT(*) FROM public.konumtakip k WHERE k.arac_id = v.arac_id) <= 1;
+
 -- 5. Demo Users (Synthetic)
 -- Demo Admin: admin@drivekeep.local / Admin123!
 -- Demo User:  ayse.yilmaz@example.com / Demo123!
@@ -158,7 +179,20 @@ INSERT INTO public.cuzdan_islemleri (islem_id, kullanici_id, kiralama_id, islem_
     (4, 4, 2,    'kiralama_odeme', 210.00, 'Kiralama #2 sürüş ücreti')
 ON CONFLICT (islem_id) DO NOTHING;
 
--- 9. Sync Identity Sequences
+-- 9. Field Service Teams & Sample Maintenance Tickets
+INSERT INTO public.servis_ekipleri (ekip_id, ekip_adi, uzmanlik, sorumlu_ad, telefon, eposta) VALUES
+    (1, 'Amasya Merkez Mekanik Servis', 'Fren, lastik ve mekanik bakım', 'Kemal Aydın',  '+90 358 212 00 10', 'mekanik@drivekeep.local'),
+    (2, 'Hızlı Batarya & Şarj Ekibi',   'Mobil şarj ve batarya değişimi', 'Selin Karaca', '+90 358 212 00 20', 'batarya@drivekeep.local'),
+    (3, 'IoT & GPS Teknik Destek',      'Telemetri, kilit ve sensör',     'Emre Tunç',    '+90 358 212 00 30', 'iot@drivekeep.local')
+ON CONFLICT (ekip_id) DO NOTHING;
+
+INSERT INTO public.servis_talepleri (talep_id, arac_id, ekip_id, ariza_tipi, oncelik, durum, aciklama) VALUES
+    (1, 4, 1, 'fren',    'kritik', 'serviste', 'Arka fren teli gevşedi, atölyede değişim yapılıyor.'),
+    (2, 8, 2, 'batarya', 'orta',   'acik',     'Şarj soketi temassızlığı bildirildi, kontrol bekliyor.'),
+    (3, 15, 1, 'lastik', 'dusuk',  'acik',     'Ön lastik basıncı düşük, şişirme ve kontrol gerekiyor.')
+ON CONFLICT (talep_id) DO NOTHING;
+
+-- 10. Sync Identity Sequences
 SELECT setval(pg_get_serial_sequence('public.aracturu', 'tur_id'), COALESCE((SELECT MAX(tur_id) FROM public.aracturu), 1), true);
 SELECT setval(pg_get_serial_sequence('public.fiyatlandirmamodelleri', 'model_id'), COALESCE((SELECT MAX(model_id) FROM public.fiyatlandirmamodelleri), 1), true);
 SELECT setval(pg_get_serial_sequence('public.arac', 'arac_id'), COALESCE((SELECT MAX(arac_id) FROM public.arac), 1), true);
@@ -167,5 +201,7 @@ SELECT setval(pg_get_serial_sequence('public.kiralama', 'kiralama_id'), COALESCE
 SELECT setval(pg_get_serial_sequence('public.konumtakip', 'kayit_id'), COALESCE((SELECT MAX(kayit_id) FROM public.konumtakip), 1), true);
 SELECT setval(pg_get_serial_sequence('public.bolge', 'bolge_id'), COALESCE((SELECT MAX(bolge_id) FROM public.bolge), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cuzdan_islemleri', 'islem_id'), COALESCE((SELECT MAX(islem_id) FROM public.cuzdan_islemleri), 1), true);
+SELECT setval(pg_get_serial_sequence('public.servis_ekipleri', 'ekip_id'), COALESCE((SELECT MAX(ekip_id) FROM public.servis_ekipleri), 1), true);
+SELECT setval(pg_get_serial_sequence('public.servis_talepleri', 'talep_id'), COALESCE((SELECT MAX(talep_id) FROM public.servis_talepleri), 1), true);
 
 COMMIT;
