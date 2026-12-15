@@ -14,6 +14,7 @@ const simulatorIntervalMs = Number(process.env.SIMULATOR_INTERVAL_MS) || 5000;
 const simulator = createTelemetrySimulator({
   db,
   realtimeHub,
+  opsEventLog: app.locals.opsEventLog,
   intervalMs: simulatorIntervalMs,
 });
 
@@ -28,6 +29,9 @@ const server = app.listen(port, () => {
 async function shutdown(signal) {
   console.log(`\n${signal} sinyali alındı, sunucu kapatılıyor...`);
   simulator.stop();
+  if (app.locals.demoSimulator) {
+    app.locals.demoSimulator.stop();
+  }
   realtimeHub.closeAll();
   server.close(async () => {
     try {

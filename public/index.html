@@ -197,6 +197,9 @@
             <button type="button" class="dk-admin-tab" data-admin-tab="service">
               Servis &amp; İletişim <span class="dk-count-pill ml-1" id="open-tickets-count">0</span>
             </button>
+            <button type="button" class="dk-admin-tab" data-admin-tab="ops">
+              Canlı Akış &amp; Demo <span class="dk-count-pill ml-1" id="ops-events-count">0</span>
+            </button>
           </div>
         </div>
         <div class="d-flex align-items-center flex-wrap" style="gap: 8px;" id="admin-header-actions">
@@ -272,6 +275,30 @@
             </thead>
             <tbody></tbody>
           </table>
+        </div>
+      </div>
+
+      <!-- Sekme 3: Canlı Demo Trafiği & Operasyon Akışı -->
+      <div id="admin-tab-ops" class="d-none">
+        <div class="dk-sim-control mb-4">
+          <div class="dk-sim-info">
+            <div class="d-flex align-items-center flex-wrap" style="gap: 8px;">
+              <span class="dk-sim-title">Canlı Demo Trafiği (Otopilot)</span>
+              <span class="dk-badge dk-badge--muted" id="demo-traffic-status">Kapalı</span>
+            </div>
+            <p class="dk-sim-desc mb-0">
+              Açıldığında demo kullanıcılar otomatik araç kiralar, Amasya içinde sürüş yapar, yasak park engellerini test eder ve geçerli noktalarda sürüşü bitirir.
+            </p>
+          </div>
+          <label class="dk-switch dk-sim-switch" for="demo-traffic-toggle">
+            <input type="checkbox" id="demo-traffic-toggle">
+            <span id="demo-traffic-label">Başlat</span>
+          </label>
+        </div>
+
+        <div class="small font-weight-bold text-muted text-uppercase mb-2">Canlı Operasyon Akışı (SSE)</div>
+        <div id="ops-event-feed" class="dk-ops-feed">
+          <div class="dk-empty">Henüz canlı operasyon olayı kaydedilmedi.</div>
         </div>
       </div>
     </section>

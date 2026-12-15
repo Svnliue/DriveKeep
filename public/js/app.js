@@ -1109,15 +1109,17 @@ async function topUpWallet(tutar) {
 }
 
 let cachedServiceTeams = [];
+let cachedOpsEvents = [];
 
 async function loadAdminPanel() {
   if (!currentUser || currentUser.rol !== 'admin') return;
 
   try {
-    const [summaryRes, vehiclesRes, serviceRes] = await Promise.all([
+    const [summaryRes, vehiclesRes, serviceRes, simRes] = await Promise.all([
       apiFetch('/admin/ozet'),
       apiFetch('/araclar/konum'),
       apiFetch('/admin/servis'),
+      apiFetch('/admin/simulasyon'),
     ]);
 
     if (summaryRes.ok) {
@@ -1190,8 +1192,126 @@ async function loadAdminPanel() {
       renderServiceTeams(cachedServiceTeams);
       renderServiceTickets(serviceData.talepler || []);
     }
+
+    if (simRes.ok) {
+      const simData = await simRes.json();
+      renderSimulationStatus(Boolean(simData.active), simData.intervalMs);
+      cachedOpsEvents = Array.isArray(simData.events) ? simData.events : [];
+      renderOpsEventFeed(cachedOpsEvents);
+    }
   } catch (err) {
     console.error('Admin panel yüklenemedi:', err);
+  }
+}
+
+function renderSimulationStatus(active, intervalMs = 7000) {
+  const toggle = document.getElementById('demo-traffic-toggle');
+  const statusEl = document.getElementById('demo-traffic-status');
+  const labelEl = document.getElementById('demo-traffic-label');
+
+  if (toggle) toggle.checked = Boolean(active);
+  if (statusEl) {
+    statusEl.className = active ? 'dk-badge dk-badge--success' : 'dk-badge dk-badge--muted';
+    statusEl.textContent = active
+      ? `Aktif (${Math.round(Number(intervalMs || 7000) / 1000)} sn)`
+      : 'Kapalı';
+  }
+  if (labelEl) {
+    labelEl.textContent = active ? 'Çalışıyor' : 'Başlat';
+  }
+}
+
+function renderOpsEventFeed(events) {
+  const countEl = document.getElementById('ops-events-count');
+  if (countEl) countEl.textContent = events.length;
+
+  const container = document.getElementById('ops-event-feed');
+  if (!container) return;
+  container.textContent = '';
+
+  if (!events || events.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'dk-empty';
+    empty.textContent = 'Henüz canlı operasyon olayı kaydedilmedi.';
+    container.appendChild(empty);
+    return;
+  }
+
+  const ul = document.createElement('ul');
+  ul.className = 'dk-ops-list';
+
+  events.slice(0, 40).forEach((entry) => {
+    const li = document.createElement('li');
+    li.className = 'dk-ops-item';
+
+    const main = document.createElement('div');
+    main.className = 'dk-ops-main';
+
+    const dot = document.createElement('span');
+    dot.className =
+      entry.level === 'success'
+        ? 'dk-ops-dot dk-ops-dot--success'
+        : entry.level === 'warning'
+          ? 'dk-ops-dot dk-ops-dot--warning'
+          : entry.level === 'danger'
+            ? 'dk-ops-dot dk-ops-dot--danger'
+            : 'dk-ops-dot';
+
+    const msg = document.createElement('span');
+    msg.textContent = entry.message || '';
+
+    main.appendChild(dot);
+    main.appendChild(msg);
+
+    const time = document.createElement('span');
+    time.className = 'dk-ops-time mono';
+    time.textContent = entry.timestamp
+      ? new Date(entry.timestamp).toLocaleTimeString('tr-TR')
+      : '';
+
+    li.appendChild(main);
+    li.appendChild(time);
+    ul.appendChild(li);
+  });
+
+  container.appendChild(ul);
+}
+
+function prependOpsEvent(entry) {
+  if (!entry || !currentUser || currentUser.rol !== 'admin') return;
+  if (cachedOpsEvents.some((item) => item.id === entry.id)) return;
+  cachedOpsEvents.unshift(entry);
+  if (cachedOpsEvents.length > 40) {
+    cachedOpsEvents.length = 40;
+  }
+  renderOpsEventFeed(cachedOpsEvents);
+}
+
+async function toggleDemoTraffic(active) {
+  const toggle = document.getElementById('demo-traffic-toggle');
+  if (toggle) toggle.disabled = true;
+
+  try {
+    const res = await apiFetch('/admin/simulasyon', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: Boolean(active) }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      renderSimulationStatus(Boolean(data.active), data.intervalMs);
+      if (Array.isArray(data.events)) {
+        cachedOpsEvents = data.events;
+        renderOpsEventFeed(cachedOpsEvents);
+      }
+    } else if (toggle) {
+      toggle.checked = !active;
+    }
+  } catch (err) {
+    console.error('Demo trafik durumu değiştirilemedi:', err);
+    if (toggle) toggle.checked = !active;
+  } finally {
+    if (toggle) toggle.disabled = false;
   }
 }
 
@@ -1590,6 +1710,13 @@ function initEventListeners() {
     openServiceTicketModal()
   );
   document.getElementById('submit-service-ticket-btn').addEventListener('click', submitServiceTicket);
+
+  const demoToggle = document.getElementById('demo-traffic-toggle');
+  if (demoToggle) {
+    demoToggle.addEventListener('change', (e) => {
+      toggleDemoTraffic(e.target.checked);
+    });
+  }
 }
 
 // ============================================================================
@@ -1619,6 +1746,24 @@ function initRealtimeStream() {
       upsertVehicleMarker(vehicle);
     } catch (err) {
       console.error('SSE vehicle:updated parse hatası:', err);
+    }
+  });
+
+  source.addEventListener('ops:event', (event) => {
+    try {
+      const entry = JSON.parse(event.data);
+      prependOpsEvent(entry);
+    } catch (err) {
+      console.error('SSE ops:event parse hatası:', err);
+    }
+  });
+
+  source.addEventListener('simulation:status', (event) => {
+    try {
+      const status = JSON.parse(event.data);
+      renderSimulationStatus(Boolean(status.active), status.intervalMs);
+    } catch (err) {
+      console.error('SSE simulation:status parse hatası:', err);
     }
   });
 

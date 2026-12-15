@@ -46,7 +46,13 @@ function computeNextStep(vehicle, randomFn = Math.random) {
   };
 }
 
-function createTelemetrySimulator({ db, realtimeHub, intervalMs = 5000, randomFn = Math.random }) {
+function createTelemetrySimulator({
+  db,
+  realtimeHub,
+  opsEventLog = null,
+  intervalMs = 5000,
+  randomFn = Math.random,
+}) {
   let timer = null;
   let running = false;
 
@@ -82,6 +88,10 @@ function createTelemetrySimulator({ db, realtimeHub, intervalMs = 5000, randomFn
       const updates = [];
 
       for (const vehicle of rows) {
+        const prevBattery =
+          vehicle.batarya_seviyesi !== null && vehicle.batarya_seviyesi !== undefined
+            ? Number(vehicle.batarya_seviyesi)
+            : null;
         const next = computeNextStep(vehicle, randomFn);
 
         await db.query(
@@ -95,6 +105,21 @@ function createTelemetrySimulator({ db, realtimeHub, intervalMs = 5000, randomFn
             'UPDATE public.arac SET batarya_seviyesi = $1 WHERE arac_id = $2',
             [next.bataryaSeviyesi, vehicle.arac_id]
           );
+
+          if (
+            opsEventLog &&
+            vehicle.tur_adi === 'Scooter' &&
+            prevBattery !== null &&
+            prevBattery > 20 &&
+            next.bataryaSeviyesi <= 20
+          ) {
+            opsEventLog.record(
+              'battery:low',
+              'warning',
+              `Düşük Batarya Uyarısı: ${vehicle.model} (#${vehicle.arac_id}) bataryası %${Math.round(next.bataryaSeviyesi)} seviyesine düştü.`,
+              { aracId: Number(vehicle.arac_id), bataryaSeviyesi: next.bataryaSeviyesi }
+            );
+          }
         }
 
         const eventPayload = {
