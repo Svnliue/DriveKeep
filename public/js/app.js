@@ -63,13 +63,11 @@ function clearBoxError(elementId) {
 function initDarkMode() {
   if (localStorage.getItem('darkMode') === 'true') {
     document.body.classList.add('dark-mode');
-    updateMapThemeLayer();
   }
 
   document.getElementById('dark-mode-toggle').addEventListener('click', () => {
     document.body.classList.toggle('dark-mode');
     localStorage.setItem('darkMode', String(document.body.classList.contains('dark-mode')));
-    updateMapThemeLayer();
   });
 }
 
@@ -220,24 +218,40 @@ const map = L.map('mapid', {
   maxZoom: 19,
 }).setView([AMASYA_LAT, AMASYA_LON], 14);
 
-const LIGHT_TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-const DARK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const TILE_ATTRIBUTION = '&copy; OpenStreetMap katkıda bulunanları &copy; CARTO';
-
-let baseTileLayer = L.tileLayer(
-  document.body.classList.contains('dark-mode') ? DARK_TILE_URL : LIGHT_TILE_URL,
+const esriStreetLayer = L.tileLayer(
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
   {
-    subdomains: 'abcd',
-    maxZoom: 20,
-    attribution: TILE_ATTRIBUTION,
+    maxZoom: 19,
+    attribution: 'Tiles &copy; Esri &mdash; OpenStreetMap contributors',
   }
-).addTo(map);
+);
 
-function updateMapThemeLayer() {
-  if (!baseTileLayer) return;
-  const targetUrl = document.body.classList.contains('dark-mode') ? DARK_TILE_URL : LIGHT_TILE_URL;
-  baseTileLayer.setUrl(targetUrl);
-}
+const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap katkıda bulunanları',
+});
+
+const esriSatelliteLayer = L.tileLayer(
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  {
+    maxZoom: 19,
+    attribution: 'Tiles &copy; Esri',
+  }
+);
+
+esriStreetLayer.addTo(map);
+
+L.control
+  .layers(
+    {
+      'Sokak Haritası': esriStreetLayer,
+      OpenStreetMap: osmLayer,
+      'Uydu Görünümü': esriSatelliteLayer,
+    },
+    null,
+    { position: 'topright' }
+  )
+  .addTo(map);
 
 const zoneLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);

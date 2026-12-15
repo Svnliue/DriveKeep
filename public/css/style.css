@@ -364,4 +364,9 @@ body.dark-mode .alert-light {
   box-shadow: 0 0 6px #a3f7bf;
 }
 
+body.dark-mode .leaflet-tile-pane {
+  filter: brightness(0.85) contrast(1.05);
+}
+
+
 
