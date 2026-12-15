@@ -3,249 +3,293 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DriveKeep Akıllı Takip Sistemi - Dashboard</title>
+  <meta name="description" content="DriveKeep — Amasya mikro-mobilite araçları için canlı PostGIS takip, geofencing ve filo yönetim kontrol merkezi.">
+  <title>DriveKeep — Amasya Akıllı Takip &amp; Filo Kontrol Merkezi</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-  <div class="container-fluid py-4">
-    <header class="header-banner">
-      <div class="logo-area">
-        <i class="fas fa-route logo-icon" aria-hidden="true"></i>
-        <div class="brand-text">
-          <h1 class="main-title">DriveKeep</h1>
-          <span class="sub-title">Amasya Akıllı Takip Sistemi</span>
+  <!-- Üst Navigasyon -->
+  <header class="dk-topbar">
+    <div class="dk-topbar-inner">
+      <div class="dk-brand">
+        <div class="dk-brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="18" r="2.5"></circle>
+            <circle cx="18" cy="18" r="2.5"></circle>
+            <path d="M8.5 18H14l3-9h2"></path>
+            <path d="M13 6h3"></path>
+          </svg>
+        </div>
+        <div class="dk-brand-text">
+          <h1 class="dk-brand-title">DriveKeep</h1>
+          <span class="dk-brand-sub">Amasya Mikro-Mobilite &amp; GIS Kontrol Merkezi</span>
         </div>
       </div>
-      <div class="header-actions d-flex align-items-center flex-wrap" style="gap: 12px;">
-        <span id="live-status-badge" class="badge badge-secondary px-2 py-1" title="Canlı SSE Telemetri Akışı">
-          <span class="live-dot mr-1"></span> Bağlanıyor...
+
+      <div class="dk-topbar-actions">
+        <span id="live-status-badge" class="dk-live-pill" title="Gerçek zamanlı SSE telemetri bağlantısı">
+          <span class="dk-live-dot"></span> Bağlanıyor
         </span>
+
         <div id="auth-guest-controls" class="d-flex align-items-center" style="gap: 8px;">
-          <button type="button" class="btn btn-outline-primary btn-sm" id="open-login-btn">
-            <i class="fas fa-sign-in-alt" aria-hidden="true"></i> Giriş Yap
-          </button>
-          <button type="button" class="btn btn-primary btn-sm" id="open-register-btn">
-            <i class="fas fa-user-plus" aria-hidden="true"></i> Kayıt Ol
-          </button>
+          <button type="button" class="dk-btn dk-btn--ghost" id="open-login-btn">Giriş Yap</button>
+          <button type="button" class="dk-btn dk-btn--primary" id="open-register-btn">Kayıt Ol</button>
         </div>
-        <div id="auth-user-controls" class="d-none align-items-center flex-wrap" style="gap: 10px;">
-          <button type="button" class="btn btn-outline-success btn-sm" id="open-wallet-btn" title="Sanal Cüzdan">
-            <i class="fas fa-wallet" aria-hidden="true"></i> <span id="header-wallet-balance">0.00 TL</span>
+
+        <div id="auth-user-controls" class="d-none align-items-center flex-wrap" style="gap: 8px;">
+          <button type="button" class="dk-wallet-btn mono" id="open-wallet-btn" title="Sanal Cüzdan">
+            <i class="fas fa-wallet" aria-hidden="true"></i>
+            <span id="header-wallet-balance">0.00 TL</span>
           </button>
-          <span class="badge badge-info px-2 py-1" id="header-user-role">user</span>
-          <span class="font-weight-semibold small" id="header-user-name">-</span>
-          <button type="button" class="btn btn-outline-danger btn-sm" id="logout-btn">
-            <i class="fas fa-sign-out-alt" aria-hidden="true"></i> Çıkış
-          </button>
+
+          <div class="dk-user-chip">
+            <span class="dk-role-tag" id="header-user-role">user</span>
+            <span class="dk-user-name" id="header-user-name">-</span>
+            <button type="button" class="dk-icon-btn dk-icon-btn--danger" id="logout-btn" title="Çıkış Yap" aria-label="Çıkış Yap">
+              <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
+
         <button
           id="dark-mode-toggle"
           type="button"
-          class="dark-mode-toggle"
+          class="dk-icon-btn"
           aria-label="Karanlık modu değiştir"
+          title="Tema Değiştir"
         >
-          <i class="fas fa-sun toggle-icon sun" aria-hidden="true"></i>
-          <i class="fas fa-moon toggle-icon moon" aria-hidden="true"></i>
+          <i class="fas fa-moon" id="theme-icon" aria-hidden="true"></i>
         </button>
       </div>
-    </header>
-
-    <div class="row">
-      <div class="col-lg-8">
-        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 small" style="gap: 8px;">
-          <div class="d-flex flex-wrap align-items-center" style="gap: 12px;">
-            <span><span class="zone-dot zone-dot-service"></span> Hizmet Alanı</span>
-            <span><span class="zone-dot zone-dot-slow"></span> Düşük Hız (12 km/s)</span>
-            <span><span class="zone-dot zone-dot-nopark"></span> Yasak Park</span>
-          </div>
-          <div class="custom-control custom-switch">
-            <input type="checkbox" class="custom-control-input" id="toggle-zones-switch" checked>
-            <label class="custom-control-label" for="toggle-zones-switch">Bölgeleri Göster</label>
-          </div>
-        </div>
-        <div id="mapid" role="region" aria-label="Amasya araç takip haritası"></div>
-
-        <h2 class="h5 mt-4 text-secondary">
-          <i class="fas fa-clipboard-list" aria-hidden="true"></i> Aktif Kiralamalar
-        </h2>
-
-        <div class="table-responsive">
-          <table class="table table-hover" id="active-rentals-table">
-            <thead>
-              <tr>
-                <th>Araç ID</th>
-                <th>Araç Modeli</th>
-                <th>Kullanıcı</th>
-                <th>Sürüş Modu</th>
-                <th>Süre (Dk)</th>
-                <th>Tahmini Fiyat</th>
-                <th>İşlem</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="col-lg-4 mt-4 mt-lg-0">
-        <div class="card border-primary">
-          <div class="card-body">
-            <h2 class="card-title">Kiralama Geçmişi</h2>
-            <div class="data-value" id="completed-rentals-count">0</div>
-            <div id="completed-rental-list-container"></div>
-          </div>
-        </div>
-
-        <div class="card border-danger">
-          <div class="card-body">
-            <h2 class="card-title text-danger">Şarj Gerektiren Scooter (&le;20%)</h2>
-            <div class="data-value" id="low-battery-count">0</div>
-            <div id="low-battery-list-container"></div>
-          </div>
-        </div>
-
-        <h2 class="mt-4 text-secondary" style="font-size: 1.15rem; font-weight: 700;">
-          <i class="fas fa-search-location" aria-hidden="true"></i> En Yakın Müsait Araçlar
-        </h2>
-        <div id="closest-vehicles" class="alert alert-info border-0 shadow-sm">
-          Haritada bir noktaya tıklayarak en yakın 3 müsait aracı bulun.
-        </div>
-      </div>
     </div>
+  </header>
 
-    <!-- Admin Filo Operasyon Paneli (Yalnızca admin rolüne görünür) -->
-    <section id="admin-panel" class="d-none mt-4">
-      <div class="card border-warning">
-        <div class="card-body">
-          <div class="d-flex flex-wrap justify-content-between align-items-center mb-3" style="gap: 10px;">
-            <h2 class="h5 mb-0 font-weight-bold">
-              <i class="fas fa-tools text-warning mr-2" aria-hidden="true"></i>Operatör Filo Yönetimi (Admin)
-            </h2>
-            <button type="button" class="btn btn-primary btn-sm" id="open-add-vehicle-btn">
-              <i class="fas fa-plus" aria-hidden="true"></i> Yeni Araç Ekle
+  <!-- Ana Çalışma Alanı -->
+  <main class="dk-workspace">
+    <div class="dk-grid">
+      <!-- Sol: Harita + Aktif Kiralamalar -->
+      <div class="dk-main-col">
+        <section class="dk-map-stage" aria-label="Canlı Filo Haritası">
+          <!-- Harita İçi Yüzen Filtre Barı -->
+          <div class="dk-map-toolbar">
+            <div class="dk-filter-group" role="group" aria-label="Araç filtreleri">
+              <button type="button" class="dk-filter-chip is-active" data-filter="all">Tümü</button>
+              <button type="button" class="dk-filter-chip" data-filter="available">Müsait</button>
+              <button type="button" class="dk-filter-chip" data-filter="scooter">Scooter</button>
+              <button type="button" class="dk-filter-chip" data-filter="bike">Bisiklet</button>
+              <button type="button" class="dk-filter-chip" data-filter="low">Düşük Pil</button>
+            </div>
+            <button type="button" class="dk-recenter-btn" id="recenter-map-btn" title="Amasya merkezine odakla">
+              <i class="fas fa-crosshairs" aria-hidden="true"></i> Merkez
             </button>
           </div>
 
-          <div class="row text-center mb-3" id="admin-kpi-row">
-            <div class="col-6 col-md-2 mb-2">
-              <div class="p-2 rounded border">
-                <div class="small text-muted">Toplam</div>
-                <div class="h4 font-weight-bold mb-0" id="kpi-total">0</div>
-              </div>
-            </div>
-            <div class="col-6 col-md-2 mb-2">
-              <div class="p-2 rounded border">
-                <div class="small text-muted">Müsait</div>
-                <div class="h4 font-weight-bold text-success mb-0" id="kpi-available">0</div>
-              </div>
-            </div>
-            <div class="col-6 col-md-2 mb-2">
-              <div class="p-2 rounded border">
-                <div class="small text-muted">Kirada</div>
-                <div class="h4 font-weight-bold text-primary mb-0" id="kpi-rented">0</div>
-              </div>
-            </div>
-            <div class="col-6 col-md-2 mb-2">
-              <div class="p-2 rounded border">
-                <div class="small text-muted">Bakımda</div>
-                <div class="h4 font-weight-bold text-secondary mb-0" id="kpi-maintenance">0</div>
-              </div>
-            </div>
-            <div class="col-12 col-md-4 mb-2">
-              <div class="p-2 rounded border">
-                <div class="small text-muted">Toplam Gelir</div>
-                <div class="h4 font-weight-bold text-info mb-0" id="kpi-revenue">0.00 TL</div>
-              </div>
-            </div>
-          </div>
+          <div id="mapid" role="region" aria-label="Amasya araç takip haritası"></div>
 
-          <div class="table-responsive" style="max-height: 320px;">
-            <table class="table table-sm table-hover mb-0" id="admin-fleet-table">
+          <!-- Harita İçi Yüzen Bölge Açıklaması & Anahtarı -->
+          <div class="dk-map-legend">
+            <span class="dk-legend-item">
+              <span class="dk-legend-swatch dk-legend-swatch--service"></span> Hizmet Alanı
+            </span>
+            <span class="dk-legend-item">
+              <span class="dk-legend-swatch dk-legend-swatch--slow"></span> Düşük Hız (12 km/s)
+            </span>
+            <span class="dk-legend-item">
+              <span class="dk-legend-swatch dk-legend-swatch--nopark"></span> Yasak Park
+            </span>
+            <span class="dk-legend-divider" aria-hidden="true"></span>
+            <label class="dk-switch" for="toggle-zones-switch">
+              <input type="checkbox" id="toggle-zones-switch" checked>
+              <span>Bölgeler</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Aktif Kiralamalar -->
+        <section class="dk-card">
+          <div class="dk-card-header">
+            <h2 class="dk-card-title">
+              <i class="fas fa-bolt text-success" aria-hidden="true"></i>
+              Aktif Kiralamalar
+            </h2>
+            <span class="dk-count-pill" id="active-rentals-badge">0</span>
+          </div>
+          <div class="dk-table-wrap">
+            <table class="dk-table" id="active-rentals-table">
               <thead>
                 <tr>
-                  <th>ID</th>
+                  <th>Araç</th>
                   <th>Model</th>
-                  <th>Tür</th>
-                  <th>Durum</th>
-                  <th>Batarya</th>
-                  <th>Operasyon</th>
+                  <th>Kullanıcı</th>
+                  <th>Mod</th>
+                  <th>Süre</th>
+                  <th>Tahmini Ücret</th>
+                  <th>İşlem</th>
                 </tr>
               </thead>
               <tbody></tbody>
             </table>
           </div>
+        </section>
+      </div>
+
+      <!-- Sağ Kenar Paneli -->
+      <aside class="dk-side-col">
+        <!-- En Yakın Müsait Araçlar + Geofence Sonucu -->
+        <section class="dk-card">
+          <div class="dk-card-header">
+            <h2 class="dk-card-title">
+              <i class="fas fa-location-arrow" style="color: var(--brand);" aria-hidden="true"></i>
+              Konum &amp; En Yakın Araçlar
+            </h2>
+          </div>
+          <div id="closest-vehicles" class="dk-empty">
+            Haritada bir noktaya tıklayarak bölge durumunu ve en yakın 3 müsait aracı görün.
+          </div>
+        </section>
+
+        <!-- Düşük Bataryalı Scooterlar -->
+        <section class="dk-card">
+          <div class="dk-card-header">
+            <h2 class="dk-card-title">
+              <i class="fas fa-battery-quarter" style="color: var(--rose);" aria-hidden="true"></i>
+              Şarj Gerektiren Scooter (&le;20%)
+            </h2>
+            <span class="dk-count-pill dk-count-pill--danger" id="low-battery-count">0</span>
+          </div>
+          <div id="low-battery-list-container"></div>
+        </section>
+
+        <!-- Kiralama Geçmişi -->
+        <section class="dk-card">
+          <div class="dk-card-header">
+            <h2 class="dk-card-title">
+              <i class="fas fa-history" style="color: var(--sky);" aria-hidden="true"></i>
+              Kiralama Geçmişi
+            </h2>
+            <span class="dk-count-pill" id="completed-rentals-count">0</span>
+          </div>
+          <div id="completed-rental-list-container"></div>
+        </section>
+      </aside>
+    </div>
+
+    <!-- Admin Filo Operasyon Paneli (Yalnızca admin rolüne görünür) -->
+    <section id="admin-panel" class="dk-card d-none mt-4">
+      <div class="dk-card-header">
+        <h2 class="dk-card-title">
+          <i class="fas fa-sliders-h" style="color: var(--amber);" aria-hidden="true"></i>
+          Operatör Filo Yönetimi (Admin)
+        </h2>
+        <button type="button" class="dk-btn dk-btn--primary dk-btn--sm" id="open-add-vehicle-btn">
+          <i class="fas fa-plus" aria-hidden="true"></i> Yeni Araç Ekle
+        </button>
+      </div>
+
+      <div class="dk-kpi-grid" id="admin-kpi-row">
+        <div class="dk-kpi-box">
+          <div class="dk-kpi-label">Toplam Filo</div>
+          <div class="dk-kpi-value" id="kpi-total">0</div>
+        </div>
+        <div class="dk-kpi-box">
+          <div class="dk-kpi-label">Müsait</div>
+          <div class="dk-kpi-value dk-kpi-value--brand" id="kpi-available">0</div>
+        </div>
+        <div class="dk-kpi-box">
+          <div class="dk-kpi-label">Kirada</div>
+          <div class="dk-kpi-value dk-kpi-value--sky" id="kpi-rented">0</div>
+        </div>
+        <div class="dk-kpi-box">
+          <div class="dk-kpi-label">Bakımda</div>
+          <div class="dk-kpi-value dk-kpi-value--warn" id="kpi-maintenance">0</div>
+        </div>
+        <div class="dk-kpi-box">
+          <div class="dk-kpi-label">Toplam Gelir</div>
+          <div class="dk-kpi-value dk-kpi-value--brand" id="kpi-revenue">0.00 TL</div>
         </div>
       </div>
+
+      <div class="dk-table-wrap">
+        <table class="dk-table" id="admin-fleet-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Model</th>
+              <th>Tür</th>
+              <th>Durum</th>
+              <th>Batarya</th>
+              <th>Operasyon</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </section>
-  </div>
+  </main>
 
   <!-- Giriş / Kayıt Modalı -->
   <div class="modal fade" id="authModal" tabindex="-1" role="dialog" aria-labelledby="authModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document">
-      <div class="modal-content modal-rounded">
-        <div class="modal-header bg-primary text-white modal-header-rounded">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
           <h5 class="modal-title" id="authModalLabel">DriveKeep Hesap Girişi</h5>
-          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Kapat">
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
         <div class="modal-body">
-          <ul class="nav nav-pills nav-fill mb-3" role="tablist">
-            <li class="nav-item">
-              <button type="button" class="nav-link active btn btn-link btn-block" id="tab-login-btn">Giriş Yap</button>
-            </li>
-            <li class="nav-item">
-              <button type="button" class="nav-link btn btn-link btn-block" id="tab-register-btn">Kayıt Ol</button>
-            </li>
-          </ul>
+          <div class="dk-segmented" role="tablist">
+            <button type="button" class="dk-segmented-btn active" id="tab-login-btn">Giriş Yap</button>
+            <button type="button" class="dk-segmented-btn" id="tab-register-btn">Kayıt Ol</button>
+          </div>
 
           <div id="login-form-section">
             <div class="form-group">
-              <label for="login-email">E-Posta:</label>
+              <label for="login-email">E-Posta</label>
               <input type="email" class="form-control" id="login-email" placeholder="ornek@mail.com" autocomplete="email">
             </div>
             <div class="form-group">
-              <label for="login-password">Şifre:</label>
+              <label for="login-password">Şifre</label>
               <input type="password" class="form-control" id="login-password" placeholder="••••••" autocomplete="current-password">
             </div>
-            <div class="small text-muted mb-2">
-              Demo:
-              <button type="button" class="btn btn-link btn-sm p-0 mr-2" id="fill-demo-user">Kullanıcı</button>
-              <button type="button" class="btn btn-link btn-sm p-0" id="fill-demo-admin">Admin</button>
+            <div class="dk-demo-bar">
+              <span>Hızlı demo doldur:</span>
+              <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm" id="fill-demo-user">Kullanıcı</button>
+              <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm" id="fill-demo-admin">Admin</button>
             </div>
           </div>
 
           <div id="register-form-section" class="d-none">
             <div class="form-group">
-              <label for="register-name">Ad Soyad:</label>
+              <label for="register-name">Ad Soyad</label>
               <input type="text" class="form-control" id="register-name" placeholder="Ad Soyad" autocomplete="name">
             </div>
             <div class="form-group">
-              <label for="register-email">E-Posta:</label>
+              <label for="register-email">E-Posta</label>
               <input type="email" class="form-control" id="register-email" placeholder="ornek@mail.com" autocomplete="email">
             </div>
             <div class="form-group">
-              <label for="register-phone">Telefon:</label>
+              <label for="register-phone">Telefon</label>
               <input type="tel" class="form-control" id="register-phone" placeholder="(05XX) XXX-XX-XX" maxlength="16" autocomplete="tel">
             </div>
             <div class="form-group">
-              <label for="register-password">Şifre (en az 6 karakter):</label>
+              <label for="register-password">Şifre (en az 6 karakter)</label>
               <input type="password" class="form-control" id="register-password" placeholder="••••••" autocomplete="new-password">
             </div>
           </div>
 
-          <div id="auth-form-error" class="alert alert-danger d-none mb-0" role="alert"></div>
+          <div id="auth-form-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
         </div>
-        <div class="modal-footer border-0">
-          <button type="button" class="btn btn-secondary" data-dismiss="modal">İptal</button>
-          <button type="button" class="btn btn-primary" id="auth-submit-btn">Giriş Yap</button>
+        <div class="modal-footer">
+          <button type="button" class="dk-btn dk-btn--ghost" data-dismiss="modal">İptal</button>
+          <button type="button" class="dk-btn dk-btn--primary" id="auth-submit-btn">Giriş Yap</button>
         </div>
       </div>
     </div>
@@ -253,32 +297,38 @@
 
   <!-- Kiralama Başlatma Modalı -->
   <div class="modal fade" id="rentalModal" tabindex="-1" role="dialog" aria-labelledby="rentalModalLabel" aria-hidden="true">
-    <div class="modal-dialog" role="document">
-      <div class="modal-content modal-rounded">
-        <div class="modal-header bg-primary text-white modal-header-rounded">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
           <h5 class="modal-title" id="rentalModalLabel">Kiralama Onayı</h5>
-          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Kapat">
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
         <div class="modal-body">
-          <p class="mb-2"><strong>Araç ID:</strong> <span id="modal-arac-id">-</span></p>
-          <p class="mb-3 small text-muted">
-            <strong>Hesap:</strong> <span id="modal-auth-user">-</span>
-          </p>
-          <div class="form-group">
-            <label for="modal-mode">Sürüş Modu:</label>
+          <div class="dk-summary-box mb-3">
+            <div class="d-flex justify-content-between mb-1">
+              <span class="text-muted small">Araç ID</span>
+              <strong class="mono" id="modal-arac-id">-</strong>
+            </div>
+            <div class="d-flex justify-content-between">
+              <span class="text-muted small">Hesap</span>
+              <strong class="small" id="modal-auth-user">-</strong>
+            </div>
+          </div>
+          <div class="form-group mb-0">
+            <label for="modal-mode">Sürüş Modu</label>
             <select class="form-control" id="modal-mode">
-              <option value="Eko">Eko (Düşük Hız - Tasarruflu)</option>
-              <option value="Standart" selected>Standart (İdeal)</option>
+              <option value="Eko">Eko (Düşük Hız — Batarya Tasarrufu)</option>
+              <option value="Standart" selected>Standart (Dengeli Sürüş)</option>
               <option value="Spor">Spor (Maksimum Performans)</option>
             </select>
           </div>
-          <div id="rental-form-error" class="alert alert-danger d-none mb-0" role="alert"></div>
+          <div id="rental-form-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
         </div>
-        <div class="modal-footer border-0">
-          <button type="button" class="btn btn-secondary" data-dismiss="modal">İptal</button>
-          <button type="button" class="btn btn-success" id="confirm-rental-btn">Kiralamayı Başlat</button>
+        <div class="modal-footer">
+          <button type="button" class="dk-btn dk-btn--ghost" data-dismiss="modal">İptal</button>
+          <button type="button" class="dk-btn dk-btn--primary" id="confirm-rental-btn">Kiralamayı Başlat</button>
         </div>
       </div>
     </div>
@@ -287,34 +337,33 @@
   <!-- Kiralama Bitirme Onay Modalı -->
   <div class="modal fade" id="confirmEndRentalModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document">
-      <div class="modal-content modal-rounded shadow-lg">
-        <div class="modal-header bg-primary text-white modal-header-rounded">
-          <h5 class="modal-title"><i class="fas fa-exclamation-circle" aria-hidden="true"></i> Kiralama Bitirme Onayı</h5>
-          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Kapat">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
+          <h5 class="modal-title">Kiralama Bitirme Onayı</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
-        <div class="modal-body p-4">
-          <div class="alert alert-light border border-primary mb-0">
-            <p class="mb-3"><strong>Bu kiralamayı bitirmek istediğinizden emin misiniz?</strong></p>
-            <hr>
+        <div class="modal-body">
+          <div class="dk-summary-box">
             <div class="row">
               <div class="col-6">
-                <p class="text-muted small mb-1">Kiralama ID</p>
-                <p class="font-weight-bold mb-0" id="confirm-kiralama-id">-</p>
+                <div class="text-muted small">Kiralama ID</div>
+                <div class="font-weight-bold mono" id="confirm-kiralama-id">-</div>
               </div>
               <div class="col-6">
-                <p class="text-muted small mb-1">Geçen Süre</p>
-                <p class="font-weight-bold mb-0" id="confirm-sure-dakika">-</p>
+                <div class="text-muted small">Geçen Süre</div>
+                <div class="font-weight-bold mono" id="confirm-sure-dakika">-</div>
               </div>
             </div>
-            <p class="text-muted small mt-2 mb-0" id="confirm-park-coords">Park konumu: Haritada seçilen son nokta kullanılacak (isteğe bağlı).</p>
+            <hr class="my-2">
+            <p class="text-muted small mb-0" id="confirm-park-coords">Park konumu: Haritada seçilen son nokta kullanılacak.</p>
           </div>
           <div id="end-rental-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
         </div>
-        <div class="modal-footer border-0">
-          <button type="button" class="btn btn-secondary" data-dismiss="modal">İptal</button>
-          <button type="button" class="btn btn-danger" id="confirm-end-rental-btn">Evet, Bitir</button>
+        <div class="modal-footer">
+          <button type="button" class="dk-btn dk-btn--ghost" data-dismiss="modal">İptal</button>
+          <button type="button" class="dk-btn dk-btn--danger-soft" id="confirm-end-rental-btn">Evet, Sürüşü Bitir</button>
         </div>
       </div>
     </div>
@@ -323,40 +372,38 @@
   <!-- Kiralama Başarı Modalı -->
   <div class="modal fade" id="successModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document">
-      <div class="modal-content modal-rounded shadow-lg">
-        <div class="modal-header bg-success text-white modal-header-rounded">
-          <h5 class="modal-title"><i class="fas fa-check-circle" aria-hidden="true"></i> Kiralama Başlatıldı!</h5>
-          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Kapat">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
+          <h5 class="modal-title">Kiralama Başlatıldı</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
-        <div class="modal-body p-4">
-          <div class="alert alert-light border border-success">
-            <h6 class="text-success font-weight-bold mb-3">Kiralama Detayları</h6>
-            <div class="row">
+        <div class="modal-body">
+          <div class="dk-summary-box">
+            <div class="row text-center mb-2">
               <div class="col-4">
-                <p class="text-muted small mb-1">Kiralama ID</p>
-                <p class="font-weight-bold" id="success-kiralama-id">-</p>
+                <div class="text-muted small">Kiralama</div>
+                <div class="font-weight-bold mono" id="success-kiralama-id">-</div>
               </div>
               <div class="col-4">
-                <p class="text-muted small mb-1">Araç ID</p>
-                <p class="font-weight-bold" id="success-arac-id">-</p>
+                <div class="text-muted small">Araç</div>
+                <div class="font-weight-bold mono" id="success-arac-id">-</div>
               </div>
               <div class="col-4">
-                <p class="text-muted small mb-1">Sürüş Modu</p>
-                <p class="font-weight-bold" id="success-drive-mode">-</p>
+                <div class="text-muted small">Mod</div>
+                <div class="font-weight-bold" id="success-drive-mode">-</div>
               </div>
             </div>
-            <hr>
-            <p class="mb-1"><span class="text-muted small">Kullanıcı:</span> <strong id="success-user-name">-</strong></p>
-            <p class="mb-1"><span class="text-muted small">E-Posta:</span> <strong id="success-user-email">-</strong></p>
-            <p class="mb-1"><span class="text-muted small">Telefon:</span> <strong id="success-user-phone">-</strong></p>
-            <p class="mb-0"><span class="text-muted small">Başlangıç:</span> <strong id="success-start-time">-</strong></p>
+            <hr class="my-2">
+            <div class="small d-flex justify-content-between mb-1"><span class="text-muted">Kullanıcı</span><strong id="success-user-name">-</strong></div>
+            <div class="small d-flex justify-content-between mb-1"><span class="text-muted">E-Posta</span><strong id="success-user-email">-</strong></div>
+            <div class="small d-flex justify-content-between mb-1"><span class="text-muted">Telefon</span><strong class="mono" id="success-user-phone">-</strong></div>
+            <div class="small d-flex justify-content-between"><span class="text-muted">Başlangıç</span><strong class="mono" id="success-start-time">-</strong></div>
           </div>
-          <p class="text-secondary text-center small mb-0">İyi ve güvenli yolculuklar dileriz!</p>
         </div>
-        <div class="modal-footer border-0">
-          <button type="button" class="btn btn-outline-success btn-block" data-dismiss="modal">Tamam</button>
+        <div class="modal-footer">
+          <button type="button" class="dk-btn dk-btn--primary btn-block" data-dismiss="modal">Tamam</button>
         </div>
       </div>
     </div>
@@ -365,34 +412,33 @@
   <!-- Kiralama Bitirme Başarı Modalı -->
   <div class="modal fade" id="endRentalSuccessModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document">
-      <div class="modal-content modal-rounded shadow-lg">
-        <div class="modal-header bg-success text-white modal-header-rounded">
-          <h5 class="modal-title"><i class="fas fa-check-circle" aria-hidden="true"></i> Kiralama Bitirildi!</h5>
-          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Kapat">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
+          <h5 class="modal-title">Sürüş Tamamlandı</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
-        <div class="modal-body p-4">
-          <div class="alert alert-light border border-success mb-0">
-            <h6 class="text-success font-weight-bold mb-3 text-center">Sürüş Özeti</h6>
+        <div class="modal-body">
+          <div class="dk-summary-box">
             <div class="row text-center">
               <div class="col-4">
-                <p class="text-muted small mb-1">Kiralama ID</p>
-                <p class="font-weight-bold mb-0" id="end-kiralama-id">-</p>
+                <div class="text-muted small">Kiralama</div>
+                <div class="font-weight-bold mono" id="end-kiralama-id">-</div>
               </div>
               <div class="col-4">
-                <p class="text-muted small mb-1">Toplam Süre</p>
-                <p class="font-weight-bold text-success mb-0" id="end-sure-dakika">-</p>
+                <div class="text-muted small">Süre</div>
+                <div class="font-weight-bold mono" style="color: var(--brand);" id="end-sure-dakika">-</div>
               </div>
               <div class="col-4">
-                <p class="text-muted small mb-1">Toplam Ücret</p>
-                <p class="font-weight-bold text-primary mb-0" id="end-toplam-ucret">-</p>
+                <div class="text-muted small">Ücret</div>
+                <div class="font-weight-bold mono" style="color: var(--sky);" id="end-toplam-ucret">-</div>
               </div>
             </div>
           </div>
         </div>
-        <div class="modal-footer border-0">
-          <button type="button" class="btn btn-success btn-block" id="close-end-rental-btn">Tamam</button>
+        <div class="modal-footer">
+          <button type="button" class="dk-btn dk-btn--primary btn-block" id="close-end-rental-btn">Tamam</button>
         </div>
       </div>
     </div>
@@ -401,36 +447,36 @@
   <!-- Sanal Cüzdan Modalı -->
   <div class="modal fade" id="walletModal" tabindex="-1" role="dialog" aria-labelledby="walletModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document">
-      <div class="modal-content modal-rounded shadow-lg">
-        <div class="modal-header bg-success text-white modal-header-rounded">
-          <h5 class="modal-title" id="walletModalLabel"><i class="fas fa-wallet mr-1" aria-hidden="true"></i> Sanal Cüzdan</h5>
-          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Kapat">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
+          <h5 class="modal-title" id="walletModalLabel">Sanal Cüzdan</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
         <div class="modal-body">
-          <div class="text-center mb-3">
+          <div class="dk-summary-box text-center mb-3">
             <div class="small text-muted">Mevcut Bakiye</div>
-            <div class="display-4 font-weight-bold text-success" id="wallet-modal-balance">0.00 TL</div>
+            <div class="mono font-weight-bold" style="font-size: 2rem; color: var(--brand);" id="wallet-modal-balance">0.00 TL</div>
           </div>
 
           <div class="d-flex justify-content-center mb-3" style="gap: 8px;">
-            <button type="button" class="btn btn-outline-success btn-sm wallet-quick-topup" data-amount="50">+50 TL</button>
-            <button type="button" class="btn btn-outline-success btn-sm wallet-quick-topup" data-amount="100">+100 TL</button>
-            <button type="button" class="btn btn-outline-success btn-sm wallet-quick-topup" data-amount="250">+250 TL</button>
+            <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm wallet-quick-topup" data-amount="50">+50 TL</button>
+            <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm wallet-quick-topup" data-amount="100">+100 TL</button>
+            <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm wallet-quick-topup" data-amount="250">+250 TL</button>
           </div>
 
           <div class="input-group mb-3">
             <input type="number" class="form-control" id="wallet-custom-amount" min="10" max="5000" step="10" placeholder="Tutar (10 - 5000 TL)">
             <div class="input-group-append">
-              <button type="button" class="btn btn-success" id="wallet-topup-btn">Bakiye Yükle</button>
+              <button type="button" class="dk-btn dk-btn--primary" id="wallet-topup-btn" style="border-radius: 0 10px 10px 0;">Yükle</button>
             </div>
           </div>
 
           <div id="wallet-error" class="alert alert-danger d-none" role="alert"></div>
 
-          <h6 class="font-weight-bold mt-3">Son İşlemler</h6>
-          <div id="wallet-tx-list" style="max-height: 200px; overflow-y: auto;"></div>
+          <div class="small font-weight-bold text-muted text-uppercase mb-2">Son Hareketler</div>
+          <div id="wallet-tx-list"></div>
         </div>
       </div>
     </div>
@@ -439,44 +485,44 @@
   <!-- Admin Yeni Araç Ekleme Modalı -->
   <div class="modal fade" id="addVehicleModal" tabindex="-1" role="dialog" aria-labelledby="addVehicleModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document">
-      <div class="modal-content modal-rounded shadow-lg">
-        <div class="modal-header bg-primary text-white modal-header-rounded">
-          <h5 class="modal-title" id="addVehicleModalLabel"><i class="fas fa-plus-circle mr-1" aria-hidden="true"></i> Filoya Yeni Araç Ekle</h5>
-          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Kapat">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
+          <h5 class="modal-title" id="addVehicleModalLabel">Filoya Yeni Araç Ekle</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
         <div class="modal-body">
           <div class="form-group">
-            <label for="new-vehicle-model">Araç Modeli:</label>
+            <label for="new-vehicle-model">Araç Modeli</label>
             <input type="text" class="form-control" id="new-vehicle-model" placeholder="Örn: Yıldırım Pro">
           </div>
           <div class="form-group">
-            <label for="new-vehicle-type">Araç Türü:</label>
+            <label for="new-vehicle-type">Araç Türü</label>
             <select class="form-control" id="new-vehicle-type">
               <option value="1">Scooter (Standart Scooter Fiyatı)</option>
               <option value="2">Bisiklet (Premium Bisiklet Fiyatı)</option>
             </select>
           </div>
           <div class="form-group">
-            <label for="new-vehicle-battery">Başlangıç Bataryası (% - Scooter için):</label>
+            <label for="new-vehicle-battery">Başlangıç Bataryası (% — Scooter için)</label>
             <input type="number" class="form-control" id="new-vehicle-battery" min="0" max="100" value="100">
           </div>
           <div class="form-row">
-            <div class="form-group col-6">
-              <label for="new-vehicle-lat">Enlem:</label>
-              <input type="number" step="0.0001" class="form-control" id="new-vehicle-lat" value="40.6525">
+            <div class="form-group col-6 mb-0">
+              <label for="new-vehicle-lat">Enlem</label>
+              <input type="number" step="0.0001" class="form-control mono" id="new-vehicle-lat" value="40.6525">
             </div>
-            <div class="form-group col-6">
-              <label for="new-vehicle-lon">Boylam:</label>
-              <input type="number" step="0.0001" class="form-control" id="new-vehicle-lon" value="35.8410">
+            <div class="form-group col-6 mb-0">
+              <label for="new-vehicle-lon">Boylam</label>
+              <input type="number" step="0.0001" class="form-control mono" id="new-vehicle-lon" value="35.8410">
             </div>
           </div>
-          <div id="add-vehicle-error" class="alert alert-danger d-none mb-0" role="alert"></div>
+          <div id="add-vehicle-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
         </div>
-        <div class="modal-footer border-0">
-          <button type="button" class="btn btn-secondary" data-dismiss="modal">İptal</button>
-          <button type="button" class="btn btn-primary" id="submit-add-vehicle-btn">Aracı Ekle</button>
+        <div class="modal-footer">
+          <button type="button" class="dk-btn dk-btn--ghost" data-dismiss="modal">İptal</button>
+          <button type="button" class="dk-btn dk-btn--primary" id="submit-add-vehicle-btn">Aracı Ekle</button>
         </div>
       </div>
     </div>
