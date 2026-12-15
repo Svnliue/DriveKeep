@@ -102,14 +102,17 @@ INSERT INTO public.kiralama (kiralama_id, arac_id, kullanici_id, surus_modu, bas
     (7, 13, 1, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '8 minutes',  NULL, NULL)
 ON CONFLICT (kiralama_id) DO NOTHING;
 
--- 7. Geofencing Zones in Amasya (EPSG:4326 Polygons)
+-- 7. Geofencing Zones in Amasya (Organic EPSG:4326 Polygons following valley & river contours)
 INSERT INTO public.bolge (bolge_id, bolge_adi, bolge_tipi, max_hiz_kmh, geometri, aktif) VALUES
     (
         1,
         'Amasya Merkez Hizmet Alanı',
         'hizmet_alani',
         25,
-        public.ST_GeomFromText('POLYGON((35.790 40.630, 35.870 40.630, 35.870 40.675, 35.790 40.675, 35.790 40.630))', 4326),
+        public.ST_GeomFromText(
+            'POLYGON((35.792 40.644, 35.802 40.638, 35.822 40.635, 35.844 40.635, 35.858 40.640, 35.867 40.649, 35.867 40.660, 35.857 40.667, 35.838 40.669, 35.816 40.669, 35.798 40.665, 35.791 40.656, 35.792 40.644))',
+            4326
+        ),
         TRUE
     ),
     (
@@ -117,15 +120,21 @@ INSERT INTO public.bolge (bolge_id, bolge_adi, bolge_tipi, max_hiz_kmh, geometri
         'Yeşilırmak Kıyı Yasak Park Bölgesi',
         'yasak_park',
         NULL,
-        public.ST_GeomFromText('POLYGON((35.831 40.653, 35.836 40.653, 35.836 40.655, 35.831 40.655, 35.831 40.653))', 4326),
+        public.ST_GeomFromText(
+            'POLYGON((35.8305 40.6528, 35.8330 40.6531, 35.8358 40.6538, 35.8370 40.6549, 35.8354 40.6555, 35.8325 40.6548, 35.8302 40.6540, 35.8305 40.6528))',
+            4326
+        ),
         TRUE
     ),
     (
         3,
-        'Amasya Kalesi Yamaç Yasak Bölgesi',
+        'Harşena Kalesi Yamaç Yasak Bölgesi',
         'yasak_park',
         NULL,
-        public.ST_GeomFromText('POLYGON((35.829 40.656, 35.833 40.656, 35.833 40.660, 35.829 40.660, 35.829 40.656))', 4326),
+        public.ST_GeomFromText(
+            'POLYGON((35.8285 40.6565, 35.8312 40.6560, 35.8338 40.6568, 35.8342 40.6588, 35.8324 40.6602, 35.8294 40.6598, 35.8280 40.6582, 35.8285 40.6565))',
+            4326
+        ),
         TRUE
     ),
     (
@@ -133,7 +142,10 @@ INSERT INTO public.bolge (bolge_id, bolge_adi, bolge_tipi, max_hiz_kmh, geometri
         'Şehzadeler Yaya Yolu (Düşük Hız)',
         'dusuk_hiz',
         12,
-        public.ST_GeomFromText('POLYGON((35.836 40.651, 35.842 40.651, 35.842 40.654, 35.836 40.654, 35.836 40.651))', 4326),
+        public.ST_GeomFromText(
+            'POLYGON((35.8362 40.6512, 35.8394 40.6508, 35.8424 40.6516, 35.8428 40.6533, 35.8404 40.6542, 35.8372 40.6538, 35.8358 40.6525, 35.8362 40.6512))',
+            4326
+        ),
         TRUE
     )
 ON CONFLICT (bolge_id) DO NOTHING;
