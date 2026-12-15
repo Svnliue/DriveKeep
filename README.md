@@ -9,9 +9,11 @@ Amasya şehir içi mikro-mobilite araçlarının (scooter ve bisiklet) **canlı 
   * `geometry(Point, 4326)` + GiST indeks + KNN (`<->`) + `ST_Distance` ile en yakın müsait araçlar gerçek metre mesafesiyle bulunur.
   * `geometry(Polygon, 4326)` + `ST_Contains` ile **Hizmet Alanı (yeşil)**, **Düşük Hız Bölgesi (sarı)** ve **Yasak Park Alanı (kırmızı)** haritada çizilir; yasak bölgeye veya hizmet alanı dışına park engellenir (`HTTP 422`).
 * **Canlı GPS, Batarya Simülasyonu & Real-Time SSE:** Aktif kiralamalardaki araçlar haritada canlı hareket eder, sürüş moduna göre (`Eko`, `Standart`, `Spor`) bataryaları düşer ve tüm bağlı istemciler Server-Sent Events (`/api/stream`) ile anlık güncellenir.
+* **Sürüş Rotası Geçmişi (`Polyline`):** Aktif veya tamamlanan sürüşlere tıklandığında `GET /api/araclar/:id/rota` üzerinden aracın kronolojik GPS izi Leaflet haritasında çizilir.
 * **Sanal Cüzdan & Otomatik Ücretlendirme:** Açılış ücreti bakiye kontrolü veritabanı Stored Procedure (`FOR UPDATE`) ile yapılır; sürüş bitince Trigger ücreti hesaplar, bakiyeden otomatik düşer ve `cuzdan_islemleri` defterine işler.
-* **Operatör (Admin) Filo Yönetimi:** Filo KPI özeti, yeni araç ekleme, araçları bakıma/servise alma ve scooter bataryasını %100 şarj etme paneli.
-* **Güvenlik, Docker & CI:** İzole `public/` statik sunumu, Helmet başlıkları, `.env` yönetimi, Docker Compose kurulumu, **38 otomatik test** ve GitHub Actions CI.
+* **Operatör (Admin) Filo & Servis İletişim Merkezi:** Filo KPI özeti, yeni araç ekleme, scooter şarj etme, Amasya yetkili saha servis ekipleri rehberi (`tel:`, `mailto:`, tek tık kopyalama) ve servis talebi yaşam döngüsü (tamamlandığında aracı otomatik tekrar hizmete alma).
+* **Aç/Kapa Canlı Demo Trafiği & Operasyon Akışı (Live Ops Feed):** Admin panelinden istenildiğinde açılıp kapatılabilen otopilot simülasyonu (varsayılan kapalı) ile otomatik kiralama, yasak park engeli denemeleri, düşük batarya uyarıları ve canlı SSE olay akışı.
+* **Güvenlik, Docker & CI:** İzole `public/` statik sunumu, Helmet başlıkları, `.env` yönetimi, Docker Compose kurulumu, **46 otomatik test** ve GitHub Actions CI.
 
 ## 🛠 Teknoloji Yığını
 
@@ -28,8 +30,8 @@ Amasya şehir içi mikro-mobilite araçlarının (scooter ve bisiklet) **canlı 
 DriveKeep/
 ├── .github/workflows/ci.yml       # GitHub Actions CI (Node 20 & 22)
 ├── db/
-│   ├── schema.sql                 # PostGIS tabloları (arac, bolge, kiralama, cuzdan_islemleri), view, procedure, trigger
-│   └── seed.sql                   # Amasya filosu, geofence poligonları, demo hesaplar ve örnek kayıtlar
+│   ├── schema.sql                 # PostGIS tabloları (arac, bolge, kiralama, cuzdan_islemleri, servis_*), view, procedure, trigger
+│   └── seed.sql                   # Amasya filosu, geofence poligonları, GPS rota izleri, servis ekipleri ve demo hesaplar
 ├── public/                        # Tarayıcıya sunulan izole statik frontend
 │   ├── css/style.css
 │   ├── js/app.js
@@ -40,21 +42,24 @@ DriveKeep/
 │   │   ├── auth.js                # JWT doğrulama & RBAC (requireRole)
 │   │   └── errorHandler.js        # Güvenli hata yönetimi
 │   ├── routes/
-│   │   ├── admin.js               # Admin KPI, yeni araç, bakım ve şarj yönetimi
+│   │   ├── admin.js               # Admin KPI, yeni araç, bakım, şarj ve demo simülasyon kontrolü
 │   │   ├── auth.js                # /register, /login, /me
 │   │   ├── maintenance.js         # Düşük bataryalı scooter listesi
 │   │   ├── rentals.js             # Kiralama başlat/bitir (Geofence + Cüzdan entegreli)
+│   │   ├── service.js             # Admin servis ekipleri rehberi & bakım talepleri yaşam döngüsü
 │   │   ├── telemetry.js           # IoT/Operatör GPS telemetri alımı
-│   │   ├── vehicles.js            # Konum ve en yakın araç sorguları
+│   │   ├── vehicles.js            # Konum, en yakın araç ve GPS rota geçmişi sorguları
 │   │   ├── wallet.js              # Sanal cüzdan bakiye & yükleme
 │   │   └── zones.js               # GeoJSON bölgeler & ST_Contains kontrolü
 │   ├── services/
+│   │   ├── demoTrafficSimulator.js # Aç/kapa canlı demo sürüş & geofence testi otopilotu
+│   │   ├── opsEventLog.js         # Canlı operasyon olay akışı (SSE broadcast)
 │   │   ├── realtimeHub.js         # SSE yayın merkezi (/api/stream)
 │   │   └── telemetrySimulator.js  # Canlı GPS hareket ve batarya tüketim simülatörü
 │   ├── utils/                     # auth, geofence, validation yardımcıları
 │   ├── app.js                     # Express uygulama fabrikası
 │   └── server.js                  # HTTP sunucu + simülatör + graceful shutdown
-├── tests/                         # 38 birim ve entegrasyon testi
+├── tests/                         # 46 birim ve entegrasyon testi
 ├── docker-compose.yml             # Tek komutla PostgreSQL 16 + PostGIS
 └── .env.example
 ```
@@ -99,13 +104,14 @@ Tarayıcıda `http://localhost:3000` adresini açın.
 
 | Metot | Uç Nokta | Yetki | Açıklama |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/health` | Açık | Sunucu, DB ve bağlı SSE istemci durumu |
-| `GET` | `/api/stream` | Açık | Gerçek zamanlı SSE akışı (`vehicle:updated`, `rental:*`, `fleet:updated`) |
+| `GET` | `/api/health` | Açık | Sunucu, DB, SSE istemci sayısı ve demo trafik durumu |
+| `GET` | `/api/stream` | Açık | Gerçek zamanlı SSE akışı (`vehicle:updated`, `rental:*`, `fleet:updated`, `ops:event`, `simulation:status`) |
 | `POST` | `/api/auth/register` | Açık | Yeni kullanıcı kaydı ve JWT üretimi |
 | `POST` | `/api/auth/login` | Açık | E-posta/şifre girişi ve JWT üretimi |
 | `GET` | `/api/auth/me` | JWT | Giriş yapan kullanıcı profili ve bakiyesi |
 | `GET` | `/api/araclar/konum` | Açık | Tüm araçların güncel PostGIS konumları |
 | `GET` | `/api/araclar/yakin?lat=&lon=` | Açık | Koordinata en yakın müsait araçlar (`ST_Distance`) |
+| `GET` | `/api/araclar/:id/rota?limit=` | Açık | Aracın kronolojik GPS sürüş rotası (`Polyline` verisi) |
 | `GET` | `/api/bakim/dusuk-batarya` | Açık | Bataryası %20 ve altındaki müsait scooterlar |
 | `GET` | `/api/bolgeler` | Açık | Aktif geofence poligonları (GeoJSON) |
 | `GET` | `/api/bolgeler/kontrol?lat=&lon=` | Açık | Koordinat için park/hız bölge kontrolü (`ST_Contains`) |
@@ -120,6 +126,11 @@ Tarayıcıda `http://localhost:3000` adresini açın.
 | `POST` | `/api/admin/araclar` | Admin | Filoya yeni araç ve ilk PostGIS konumunu ekleme |
 | `PATCH` | `/api/admin/araclar/:id/durum` | Admin | Araç durumunu `bos` / `bakim` arasında değiştirme |
 | `POST` | `/api/admin/araclar/:id/sarj` | Admin | Scooter bataryasını şarj etme (%100) |
+| `GET` | `/api/admin/servis` | Admin | Yetkili servis ekipleri rehberi ve bakım talepleri |
+| `POST` | `/api/admin/servis/talepler` | Admin | Yeni servis talebi açma (aracı otomatik bakıma alır) |
+| `PATCH` | `/api/admin/servis/talepler/:id` | Admin | Servis talebi durum güncelleme (tamamlanınca aracı müsait yapar) |
+| `GET` | `/api/admin/simulasyon` | Admin | Canlı demo trafik durumu ve son operasyon olay akışı |
+| `POST` | `/api/admin/simulasyon` | Admin | Canlı demo trafiğini açma/kapatma (`{ active: true/false }`) |
 
 ## 🧪 Testler
 
@@ -127,7 +138,7 @@ Tarayıcıda `http://localhost:3000` adresini açın.
 npm test
 ```
 
-Node.js'in yerleşik `node:test` modülü ile **38 birim ve entegrasyon testi** (Auth/RBAC, Geofencing, Telemetri/SSE, Cüzdan/Admin, Güvenlik sınırları ve doğrulama) harici veritabanı gerektirmeden çalışır.
+Node.js'in yerleşik `node:test` modülü ile **46 birim ve entegrasyon testi** (Auth/RBAC, Geofencing, Telemetri/SSE, Cüzdan/Admin, Servis Merkezi, Rota Geçmişi, Demo Simülasyon ve doğrulama) harici veritabanı gerektirmeden çalışır.
 
 ## 📄 Lisans
 
