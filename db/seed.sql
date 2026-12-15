@@ -78,6 +78,27 @@ WHERE NOT EXISTS (
     SELECT 1 FROM public.konumtakip k WHERE k.arac_id = v.arac_id
 );
 
+-- 4b. Sample Route Breadcrumbs for Active & Completed Rides (Polyline Demo)
+INSERT INTO public.konumtakip (arac_id, zaman_damgasi, geometri)
+SELECT v.arac_id, CURRENT_TIMESTAMP - v.ago, public.ST_SetSRID(public.ST_MakePoint(v.lng, v.lat), 4326)
+FROM (VALUES
+    (2,  INTERVAL '11 minutes', 40.654200, 35.836500),
+    (2,  INTERVAL '8 minutes',  40.655600, 35.838400),
+    (2,  INTERVAL '5 minutes',  40.656900, 35.840200),
+    (2,  INTERVAL '2 minutes',  40.658000, 35.842000),
+    (5,  INTERVAL '20 minutes', 40.656200, 35.829000),
+    (5,  INTERVAL '14 minutes', 40.657800, 35.831200),
+    (5,  INTERVAL '7 minutes',  40.659100, 35.833400),
+    (5,  INTERVAL '2 minutes',  40.660000, 35.835000),
+    (13, INTERVAL '7 minutes',  40.649800, 35.826000),
+    (13, INTERVAL '4 minutes',  40.651000, 35.828400),
+    (13, INTERVAL '1 minute',   40.652000, 35.830500),
+    (1,  INTERVAL '2 days',     40.651500, 35.839000),
+    (1,  INTERVAL '47 hours 52 minutes', 40.653400, 35.842200),
+    (1,  INTERVAL '47 hours 45 minutes', 40.655000, 35.845000)
+) AS v(arac_id, ago, lat, lng)
+WHERE (SELECT COUNT(*) FROM public.konumtakip k WHERE k.arac_id = v.arac_id) <= 1;
+
 -- 5. Demo Users (Synthetic)
 -- Demo Admin: admin@drivekeep.local / Admin123!
 -- Demo User:  ayse.yilmaz@example.com / Demo123!

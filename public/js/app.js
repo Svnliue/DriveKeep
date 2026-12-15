@@ -280,6 +280,7 @@ L.control
   .addTo(map);
 
 const zoneLayer = L.layerGroup().addTo(map);
+const routeLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
 const locationMarkerGroup = L.layerGroup().addTo(map);
 
@@ -517,6 +518,99 @@ function focusVehicleOnMap(aracId) {
     const marker = vehicleMarkersById.get(id);
     if (marker) marker.openPopup();
   }, 450);
+}
+
+function clearVehicleRoute() {
+  routeLayer.clearLayers();
+  const clearBtn = document.getElementById('clear-route-btn');
+  if (clearBtn) {
+    clearBtn.classList.add('d-none');
+  }
+}
+
+async function showVehicleRoute(aracId, label = '') {
+  const id = Number(aracId);
+  if (!id) return;
+
+  try {
+    const res = await apiFetch(`/araclar/${id}/rota?limit=60`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const points = Array.isArray(data.points) ? data.points : [];
+
+    routeLayer.clearLayers();
+    const clearBtn = document.getElementById('clear-route-btn');
+
+    if (points.length === 0) {
+      if (clearBtn) clearBtn.classList.add('d-none');
+      focusVehicleOnMap(id);
+      return;
+    }
+
+    const latlngs = points.map((p) => [p.lat, p.lon]);
+    const title = label ? `${label} (#${id})` : `Araç #${id}`;
+
+    if (latlngs.length >= 2) {
+      const polyline = L.polyline(latlngs, {
+        color: '#059669',
+        weight: 4,
+        opacity: 0.9,
+        dashArray: '8, 6',
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(routeLayer);
+
+      polyline.bindTooltip(`${escapeHtml(title)} · ${latlngs.length} GPS noktası`, {
+        sticky: true,
+        direction: 'top',
+      });
+
+      L.circleMarker(latlngs[0], {
+        radius: 6,
+        color: '#059669',
+        weight: 2.5,
+        fillColor: '#ffffff',
+        fillOpacity: 1,
+      })
+        .bindTooltip(`Başlangıç · ${escapeHtml(title)}`, { direction: 'top' })
+        .addTo(routeLayer);
+
+      L.circleMarker(latlngs[latlngs.length - 1], {
+        radius: 6,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#059669',
+        fillOpacity: 1,
+      })
+        .bindTooltip(`Son Konum · ${escapeHtml(title)}`, { direction: 'top' })
+        .addTo(routeLayer);
+
+      map.fitBounds(polyline.getBounds(), { padding: [50, 50], maxZoom: 16 });
+    } else {
+      L.circleMarker(latlngs[0], {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#059669',
+        fillOpacity: 1,
+      })
+        .bindTooltip(`Son Konum · ${escapeHtml(title)}`, { direction: 'top' })
+        .addTo(routeLayer);
+
+      map.flyTo(latlngs[0], 16, { duration: 0.6 });
+    }
+
+    if (clearBtn) {
+      clearBtn.classList.remove('d-none');
+    }
+
+    const mapEl = document.getElementById('mapid');
+    if (mapEl) {
+      mapEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  } catch (error) {
+    console.error('Sürüş rotası yüklenirken hata:', error);
+  }
 }
 
 async function loadVehicleMarkers() {
@@ -795,7 +889,11 @@ async function loadDashboardData() {
 
       completedRentals.slice(0, 8).forEach((rental) => {
         const li = document.createElement('li');
-        li.className = 'dk-list-item';
+        li.className = 'dk-list-item dk-list-item--clickable';
+        li.title = 'Sürüş rotasını haritada göster';
+        li.addEventListener('click', () =>
+          showVehicleRoute(rental.arac_id, cleanModelName(rental.kiralanan_arac))
+        );
 
         const left = document.createElement('div');
         left.className = 'dk-list-main';
@@ -863,6 +961,19 @@ async function loadDashboardData() {
         priceCell.textContent = rental.tahmini_fiyat || '0.00 TL';
 
         const actionCell = row.insertCell();
+        const actions = document.createElement('div');
+        actions.className = 'dk-action-row';
+
+        const routeButton = document.createElement('button');
+        routeButton.type = 'button';
+        routeButton.className = 'dk-btn dk-btn--outline';
+        routeButton.title = 'Aracın GPS rotasını haritada göster';
+        routeButton.textContent = 'Rota';
+        routeButton.addEventListener('click', () =>
+          showVehicleRoute(rental.arac_id, cleanModelName(rental.kiralanan_arac))
+        );
+        actions.appendChild(routeButton);
+
         const endButton = document.createElement('button');
         endButton.type = 'button';
         endButton.className = 'dk-btn dk-btn--danger-soft';
@@ -870,7 +981,9 @@ async function loadDashboardData() {
         endButton.addEventListener('click', () =>
           openEndRentalModal(rental.kiralama_id, rental.arac_id, rental.sure_dakika || 1)
         );
-        actionCell.appendChild(endButton);
+        actions.appendChild(endButton);
+
+        actionCell.appendChild(actions);
       });
     }
 
@@ -1396,6 +1509,11 @@ function initEventListeners() {
   document.getElementById('recenter-map-btn').addEventListener('click', () => {
     map.flyTo([AMASYA_LAT, AMASYA_LON], 14, { duration: 0.6 });
   });
+
+  const clearRouteBtn = document.getElementById('clear-route-btn');
+  if (clearRouteBtn) {
+    clearRouteBtn.addEventListener('click', clearVehicleRoute);
+  }
 
   // Leaflet popup "Kirala" delegation
   document.addEventListener('click', (e) => {
