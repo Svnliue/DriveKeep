@@ -41,8 +41,15 @@ function createApp({ db = defaultDb, env = process.env, realtimeHub = createReal
   const auth = createAuthMiddleware(env);
   app.locals.realtimeHub = realtimeHub;
 
-  // Security headers (CSP disabled for external OSM tiles & CDN styles/scripts)
-  app.use(helmet({ contentSecurityPolicy: false }));
+  // Security headers (CSP disabled for external map tiles & CDN assets;
+  // strict-origin-when-cross-origin preserves Referer required by OSM/CARTO tile servers)
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    })
+  );
   app.use(cors(buildCorsOptions(env)));
   app.use(express.json({ limit: '16kb' }));
 

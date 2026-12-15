@@ -77,6 +77,7 @@ describe('DriveKeep API security & static hosting', () => {
     const res = await fetch(`${baseUrl}/`);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
     const html = await res.text();
     assert.match(html, /DriveKeep/);
   });
