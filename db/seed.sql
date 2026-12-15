@@ -158,7 +158,20 @@ INSERT INTO public.cuzdan_islemleri (islem_id, kullanici_id, kiralama_id, islem_
     (4, 4, 2,    'kiralama_odeme', 210.00, 'Kiralama #2 sürüş ücreti')
 ON CONFLICT (islem_id) DO NOTHING;
 
--- 9. Sync Identity Sequences
+-- 9. Field Service Teams & Sample Maintenance Tickets
+INSERT INTO public.servis_ekipleri (ekip_id, ekip_adi, uzmanlik, sorumlu_ad, telefon, eposta) VALUES
+    (1, 'Amasya Merkez Mekanik Servis', 'Fren, lastik ve mekanik bakım', 'Kemal Aydın',  '+90 358 212 00 10', 'mekanik@drivekeep.local'),
+    (2, 'Hızlı Batarya & Şarj Ekibi',   'Mobil şarj ve batarya değişimi', 'Selin Karaca', '+90 358 212 00 20', 'batarya@drivekeep.local'),
+    (3, 'IoT & GPS Teknik Destek',      'Telemetri, kilit ve sensör',     'Emre Tunç',    '+90 358 212 00 30', 'iot@drivekeep.local')
+ON CONFLICT (ekip_id) DO NOTHING;
+
+INSERT INTO public.servis_talepleri (talep_id, arac_id, ekip_id, ariza_tipi, oncelik, durum, aciklama) VALUES
+    (1, 4, 1, 'fren',    'kritik', 'serviste', 'Arka fren teli gevşedi, atölyede değişim yapılıyor.'),
+    (2, 8, 2, 'batarya', 'orta',   'acik',     'Şarj soketi temassızlığı bildirildi, kontrol bekliyor.'),
+    (3, 15, 1, 'lastik', 'dusuk',  'acik',     'Ön lastik basıncı düşük, şişirme ve kontrol gerekiyor.')
+ON CONFLICT (talep_id) DO NOTHING;
+
+-- 10. Sync Identity Sequences
 SELECT setval(pg_get_serial_sequence('public.aracturu', 'tur_id'), COALESCE((SELECT MAX(tur_id) FROM public.aracturu), 1), true);
 SELECT setval(pg_get_serial_sequence('public.fiyatlandirmamodelleri', 'model_id'), COALESCE((SELECT MAX(model_id) FROM public.fiyatlandirmamodelleri), 1), true);
 SELECT setval(pg_get_serial_sequence('public.arac', 'arac_id'), COALESCE((SELECT MAX(arac_id) FROM public.arac), 1), true);
@@ -167,5 +180,7 @@ SELECT setval(pg_get_serial_sequence('public.kiralama', 'kiralama_id'), COALESCE
 SELECT setval(pg_get_serial_sequence('public.konumtakip', 'kayit_id'), COALESCE((SELECT MAX(kayit_id) FROM public.konumtakip), 1), true);
 SELECT setval(pg_get_serial_sequence('public.bolge', 'bolge_id'), COALESCE((SELECT MAX(bolge_id) FROM public.bolge), 1), true);
 SELECT setval(pg_get_serial_sequence('public.cuzdan_islemleri', 'islem_id'), COALESCE((SELECT MAX(islem_id) FROM public.cuzdan_islemleri), 1), true);
+SELECT setval(pg_get_serial_sequence('public.servis_ekipleri', 'ekip_id'), COALESCE((SELECT MAX(ekip_id) FROM public.servis_ekipleri), 1), true);
+SELECT setval(pg_get_serial_sequence('public.servis_talepleri', 'talep_id'), COALESCE((SELECT MAX(talep_id) FROM public.servis_talepleri), 1), true);
 
 COMMIT;

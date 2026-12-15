@@ -995,13 +995,16 @@ async function topUpWallet(tutar) {
   }
 }
 
+let cachedServiceTeams = [];
+
 async function loadAdminPanel() {
   if (!currentUser || currentUser.rol !== 'admin') return;
 
   try {
-    const [summaryRes, vehiclesRes] = await Promise.all([
+    const [summaryRes, vehiclesRes, serviceRes] = await Promise.all([
       apiFetch('/admin/ozet'),
       apiFetch('/araclar/konum'),
+      apiFetch('/admin/servis'),
     ]);
 
     if (summaryRes.ok) {
@@ -1037,7 +1040,7 @@ async function loadAdminPanel() {
             : '—';
 
         const actionCell = row.insertCell();
-        actionCell.className = 'd-flex';
+        actionCell.className = 'd-flex flex-wrap';
         actionCell.style.gap = '6px';
 
         if (v.tur_adi === 'Scooter') {
@@ -1054,14 +1057,239 @@ async function loadAdminPanel() {
           const statusBtn = document.createElement('button');
           statusBtn.type = 'button';
           statusBtn.className = 'dk-btn dk-btn--ghost dk-btn--sm';
-          statusBtn.textContent = targetStatus === 'bakim' ? 'Bakıma Al' : 'Servise Al';
+          statusBtn.textContent = targetStatus === 'bakim' ? 'Bakıma Al' : 'Hizmete Al';
           statusBtn.addEventListener('click', () => adminSetVehicleStatus(v.arac_id, targetStatus));
           actionCell.appendChild(statusBtn);
+
+          const ticketBtn = document.createElement('button');
+          ticketBtn.type = 'button';
+          ticketBtn.className = 'dk-btn dk-btn--ghost dk-btn--sm';
+          ticketBtn.textContent = 'Servis Aç';
+          ticketBtn.addEventListener('click', () => openServiceTicketModal(v.arac_id));
+          actionCell.appendChild(ticketBtn);
         }
       });
     }
+
+    if (serviceRes.ok) {
+      const serviceData = await serviceRes.json();
+      cachedServiceTeams = serviceData.ekipler || [];
+      renderServiceTeams(cachedServiceTeams);
+      renderServiceTickets(serviceData.talepler || []);
+    }
   } catch (err) {
     console.error('Admin panel yüklenemedi:', err);
+  }
+}
+
+function renderServiceTeams(teams) {
+  const container = document.getElementById('service-teams-grid');
+  if (!container) return;
+  container.textContent = '';
+
+  teams.forEach((team) => {
+    const card = document.createElement('div');
+    card.className = 'dk-team-card';
+
+    const name = document.createElement('div');
+    name.className = 'dk-team-name';
+    name.textContent = team.ekip_adi;
+
+    const specialty = document.createElement('div');
+    specialty.className = 'dk-team-meta';
+    specialty.textContent = `${team.uzmanlik} · Sorumlu: ${team.sorumlu_ad}`;
+
+    const actions = document.createElement('div');
+    actions.className = 'dk-team-actions';
+
+    const telLink = document.createElement('a');
+    telLink.className = 'dk-team-link mono';
+    telLink.href = `tel:${team.telefon.replace(/\s+/g, '')}`;
+    telLink.textContent = team.telefon;
+
+    const mailLink = document.createElement('a');
+    mailLink.className = 'dk-team-link';
+    mailLink.href = `mailto:${team.eposta}?subject=${encodeURIComponent('DriveKeep Servis Talebi')}`;
+    mailLink.textContent = 'E-Posta';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'dk-team-link';
+    copyBtn.textContent = 'Kopyala';
+    copyBtn.addEventListener('click', () => {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(`${team.ekip_adi} | ${team.sorumlu_ad} | ${team.telefon} | ${team.eposta}`);
+        copyBtn.textContent = 'Kopyalandı';
+        setTimeout(() => {
+          copyBtn.textContent = 'Kopyala';
+        }, 1500);
+      }
+    });
+
+    actions.appendChild(telLink);
+    actions.appendChild(mailLink);
+    actions.appendChild(copyBtn);
+
+    card.appendChild(name);
+    card.appendChild(specialty);
+    card.appendChild(actions);
+    container.appendChild(card);
+  });
+}
+
+function renderServiceTickets(tickets) {
+  const openCount = tickets.filter((t) => t.durum !== 'tamamlandi').length;
+  const countEl = document.getElementById('open-tickets-count');
+  if (countEl) countEl.textContent = openCount;
+
+  const tbody = document.querySelector('#admin-service-table tbody');
+  if (!tbody) return;
+  tbody.textContent = '';
+
+  if (tickets.length === 0) {
+    const row = tbody.insertRow();
+    const cell = row.insertCell();
+    cell.colSpan = 7;
+    cell.className = 'text-center text-muted py-4';
+    cell.textContent = 'Henüz servis talebi bulunmuyor.';
+    return;
+  }
+
+  tickets.forEach((ticket) => {
+    const row = tbody.insertRow();
+
+    const idCell = row.insertCell();
+    idCell.className = 'mono';
+    idCell.textContent = `#${ticket.talep_id}`;
+
+    row.insertCell().textContent = `${cleanModelName(ticket.arac_model)} (#${ticket.arac_id})`;
+
+    const issueCell = row.insertCell();
+    const prioBadge = document.createElement('span');
+    prioBadge.className =
+      ticket.oncelik === 'kritik'
+        ? 'dk-badge dk-badge--danger ml-1'
+        : ticket.oncelik === 'orta'
+          ? 'dk-badge dk-badge--warn ml-1'
+          : 'dk-badge dk-badge--muted ml-1';
+    prioBadge.textContent = ticket.oncelik;
+    issueCell.textContent = ticket.ariza_tipi;
+    issueCell.appendChild(prioBadge);
+
+    const teamCell = row.insertCell();
+    teamCell.textContent = ticket.ekip_adi ? `${ticket.ekip_adi}` : 'Atanmadı';
+
+    const statusCell = row.insertCell();
+    const stBadge = document.createElement('span');
+    stBadge.className =
+      ticket.durum === 'tamamlandi'
+        ? 'dk-badge dk-badge--success'
+        : ticket.durum === 'serviste'
+          ? 'dk-badge dk-badge--sky'
+          : 'dk-badge dk-badge--warn';
+    stBadge.textContent =
+      ticket.durum === 'tamamlandi' ? 'Tamamlandı' : ticket.durum === 'serviste' ? 'Serviste' : 'Açık';
+    statusCell.appendChild(stBadge);
+
+    const noteCell = row.insertCell();
+    noteCell.style.maxWidth = '240px';
+    noteCell.style.overflow = 'hidden';
+    noteCell.style.textOverflow = 'ellipsis';
+    noteCell.title = ticket.aciklama || '';
+    noteCell.textContent = ticket.aciklama || '—';
+
+    const actionCell = row.insertCell();
+    actionCell.className = 'd-flex';
+    actionCell.style.gap = '6px';
+
+    if (ticket.durum === 'acik') {
+      const startBtn = document.createElement('button');
+      startBtn.type = 'button';
+      startBtn.className = 'dk-btn dk-btn--ghost dk-btn--sm';
+      startBtn.textContent = 'Servise Al';
+      startBtn.addEventListener('click', () => updateServiceTicketStatus(ticket.talep_id, 'serviste', false));
+      actionCell.appendChild(startBtn);
+    }
+
+    if (ticket.durum !== 'tamamlandi') {
+      const doneBtn = document.createElement('button');
+      doneBtn.type = 'button';
+      doneBtn.className = 'dk-btn dk-btn--primary dk-btn--sm';
+      doneBtn.textContent = ticket.arac_turu === 'Scooter' ? 'Tamamla & Şarj Et' : 'Tamamla';
+      doneBtn.addEventListener('click', () =>
+        updateServiceTicketStatus(ticket.talep_id, 'tamamlandi', ticket.arac_turu === 'Scooter')
+      );
+      actionCell.appendChild(doneBtn);
+    } else {
+      actionCell.textContent = '—';
+    }
+  });
+}
+
+function openServiceTicketModal(preselectAracId = null) {
+  clearBoxError('service-ticket-error');
+
+  const vehicleSelect = document.getElementById('service-vehicle-select');
+  vehicleSelect.textContent = '';
+  const selectableVehicles = Array.from(vehiclesById.values()).filter((v) => v.durum !== 'kiralandi');
+  selectableVehicles.forEach((v) => {
+    const opt = document.createElement('option');
+    opt.value = v.arac_id;
+    const bat = v.batarya_seviyesi !== null && v.batarya_seviyesi !== undefined ? ` · %${Math.round(Number(v.batarya_seviyesi))}` : '';
+    opt.textContent = `#${v.arac_id} ${cleanModelName(v.model)} (${v.tur_adi}${bat})`;
+    if (preselectAracId && Number(v.arac_id) === Number(preselectAracId)) {
+      opt.selected = true;
+    }
+    vehicleSelect.appendChild(opt);
+  });
+
+  const teamSelect = document.getElementById('service-team-select');
+  teamSelect.textContent = '';
+  cachedServiceTeams.forEach((team) => {
+    const opt = document.createElement('option');
+    opt.value = team.ekip_id;
+    opt.textContent = `${team.ekip_adi} (${team.sorumlu_ad})`;
+    teamSelect.appendChild(opt);
+  });
+
+  document.getElementById('service-notes').value = '';
+  $('#serviceTicketModal').modal('show');
+}
+
+async function submitServiceTicket() {
+  clearBoxError('service-ticket-error');
+  const aracId = Number(document.getElementById('service-vehicle-select').value);
+  const ekipId = Number(document.getElementById('service-team-select').value) || null;
+  const arizaTipi = document.getElementById('service-issue-type').value;
+  const oncelik = document.getElementById('service-priority').value;
+  const aciklama = document.getElementById('service-notes').value.trim();
+
+  try {
+    const res = await apiFetch('/admin/servis/talepler', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aracId, ekipId, arizaTipi, oncelik, aciklama }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showBoxError('service-ticket-error', data.message || 'Servis talebi oluşturulamadı.');
+      return;
+    }
+    $('#serviceTicketModal').modal('hide');
+    await Promise.all([loadVehicleMarkers(), loadDashboardData(), loadAdminPanel()]);
+  } catch {
+    showBoxError('service-ticket-error', 'Sunucuya bağlanılamadı.');
+  }
+}
+
+async function updateServiceTicketStatus(talepId, durum, sarjEt) {
+  const res = await apiFetch(`/admin/servis/talepler/${talepId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ durum, sarjEt }),
+  });
+  if (res.ok) {
+    await Promise.all([loadVehicleMarkers(), loadDashboardData(), loadAdminPanel()]);
   }
 }
 
@@ -1225,6 +1453,25 @@ function initEventListeners() {
   });
 
   document.getElementById('submit-add-vehicle-btn').addEventListener('click', submitAddVehicle);
+
+  // Admin sekme geçişi ve servis talebi modalı
+  document.querySelectorAll('.dk-admin-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.getAttribute('data-admin-tab');
+      document.querySelectorAll('.dk-admin-tab').forEach((t) =>
+        t.classList.toggle('is-active', t === tab)
+      );
+      ['fleet', 'service', 'ops'].forEach((name) => {
+        const panel = document.getElementById(`admin-tab-${name}`);
+        if (panel) panel.classList.toggle('d-none', name !== target);
+      });
+    });
+  });
+
+  document.getElementById('open-service-ticket-btn').addEventListener('click', () =>
+    openServiceTicketModal()
+  );
+  document.getElementById('submit-service-ticket-btn').addEventListener('click', submitServiceTicket);
 }
 
 // ============================================================================

@@ -183,53 +183,93 @@
 
     <!-- Admin Filo Operasyon Paneli (Yalnızca admin rolüne görünür) -->
     <section id="admin-panel" class="dk-card d-none mt-4">
-      <div class="dk-card-header">
-        <h2 class="dk-card-title">
-          <i class="fas fa-sliders-h" style="color: var(--amber);" aria-hidden="true"></i>
-          Operatör Filo Yönetimi (Admin)
-        </h2>
-        <button type="button" class="dk-btn dk-btn--primary dk-btn--sm" id="open-add-vehicle-btn">
-          <i class="fas fa-plus" aria-hidden="true"></i> Yeni Araç Ekle
-        </button>
-      </div>
-
-      <div class="dk-kpi-grid" id="admin-kpi-row">
-        <div class="dk-kpi-box">
-          <div class="dk-kpi-label">Toplam Filo</div>
-          <div class="dk-kpi-value" id="kpi-total">0</div>
+      <div class="dk-card-header flex-wrap">
+        <div class="d-flex align-items-center flex-wrap" style="gap: 12px;">
+          <h2 class="dk-card-title">
+            <i class="fas fa-sliders-h" style="color: var(--amber);" aria-hidden="true"></i>
+            Operatör Kontrol Paneli
+          </h2>
+          <div class="dk-admin-tabs" role="tablist">
+            <button type="button" class="dk-admin-tab is-active" data-admin-tab="fleet">Filo Yönetimi</button>
+            <button type="button" class="dk-admin-tab" data-admin-tab="service">
+              Servis &amp; İletişim <span class="dk-count-pill ml-1" id="open-tickets-count">0</span>
+            </button>
+          </div>
         </div>
-        <div class="dk-kpi-box">
-          <div class="dk-kpi-label">Müsait</div>
-          <div class="dk-kpi-value dk-kpi-value--brand" id="kpi-available">0</div>
-        </div>
-        <div class="dk-kpi-box">
-          <div class="dk-kpi-label">Kirada</div>
-          <div class="dk-kpi-value dk-kpi-value--sky" id="kpi-rented">0</div>
-        </div>
-        <div class="dk-kpi-box">
-          <div class="dk-kpi-label">Bakımda</div>
-          <div class="dk-kpi-value dk-kpi-value--warn" id="kpi-maintenance">0</div>
-        </div>
-        <div class="dk-kpi-box">
-          <div class="dk-kpi-label">Toplam Gelir</div>
-          <div class="dk-kpi-value dk-kpi-value--brand" id="kpi-revenue">0.00 TL</div>
+        <div class="d-flex align-items-center flex-wrap" style="gap: 8px;" id="admin-header-actions">
+          <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm" id="open-service-ticket-btn">
+            <i class="fas fa-wrench" aria-hidden="true"></i> Servis Talebi Aç
+          </button>
+          <button type="button" class="dk-btn dk-btn--primary dk-btn--sm" id="open-add-vehicle-btn">
+            <i class="fas fa-plus" aria-hidden="true"></i> Yeni Araç Ekle
+          </button>
         </div>
       </div>
 
-      <div class="dk-table-wrap">
-        <table class="dk-table" id="admin-fleet-table">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Model</th>
-              <th>Tür</th>
-              <th>Durum</th>
-              <th>Batarya</th>
-              <th>Operasyon</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
+      <!-- Sekme 1: Filo Yönetimi -->
+      <div id="admin-tab-fleet">
+        <div class="dk-kpi-grid" id="admin-kpi-row">
+          <div class="dk-kpi-box">
+            <div class="dk-kpi-label">Toplam Filo</div>
+            <div class="dk-kpi-value" id="kpi-total">0</div>
+          </div>
+          <div class="dk-kpi-box">
+            <div class="dk-kpi-label">Müsait</div>
+            <div class="dk-kpi-value dk-kpi-value--brand" id="kpi-available">0</div>
+          </div>
+          <div class="dk-kpi-box">
+            <div class="dk-kpi-label">Kirada</div>
+            <div class="dk-kpi-value dk-kpi-value--sky" id="kpi-rented">0</div>
+          </div>
+          <div class="dk-kpi-box">
+            <div class="dk-kpi-label">Bakımda</div>
+            <div class="dk-kpi-value dk-kpi-value--warn" id="kpi-maintenance">0</div>
+          </div>
+          <div class="dk-kpi-box">
+            <div class="dk-kpi-label">Toplam Gelir</div>
+            <div class="dk-kpi-value dk-kpi-value--brand" id="kpi-revenue">0.00 TL</div>
+          </div>
+        </div>
+
+        <div class="dk-table-wrap">
+          <table class="dk-table" id="admin-fleet-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Model</th>
+                <th>Tür</th>
+                <th>Durum</th>
+                <th>Batarya</th>
+                <th>Operasyon</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Sekme 2: Servis & Bakım İletişim Merkezi -->
+      <div id="admin-tab-service" class="d-none">
+        <div class="small font-weight-bold text-muted text-uppercase mb-2">Yetkili Saha Servis Ekipleri</div>
+        <div class="dk-service-teams-grid mb-4" id="service-teams-grid"></div>
+
+        <div class="small font-weight-bold text-muted text-uppercase mb-2">Aktif &amp; Son Servis Kayıtları</div>
+        <div class="dk-table-wrap">
+          <table class="dk-table" id="admin-service-table">
+            <thead>
+              <tr>
+                <th>Talep</th>
+                <th>Araç</th>
+                <th>Arıza / Öncelik</th>
+                <th>Atanan Ekip</th>
+                <th>Durum</th>
+                <th>Açıklama</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </div>
     </section>
   </main>
@@ -523,6 +563,59 @@
         <div class="modal-footer">
           <button type="button" class="dk-btn dk-btn--ghost" data-dismiss="modal">İptal</button>
           <button type="button" class="dk-btn dk-btn--primary" id="submit-add-vehicle-btn">Aracı Ekle</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Servis Talebi Oluşturma Modalı -->
+  <div class="modal fade" id="serviceTicketModal" tabindex="-1" role="dialog" aria-labelledby="serviceTicketModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
+          <h5 class="modal-title" id="serviceTicketModalLabel">Yeni Servis &amp; Bakım Talebi</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="service-vehicle-select">Araç Seçimi</label>
+            <select class="form-control" id="service-vehicle-select"></select>
+          </div>
+          <div class="form-group">
+            <label for="service-team-select">Görevlendirilecek Servis Ekibi</label>
+            <select class="form-control" id="service-team-select"></select>
+          </div>
+          <div class="form-row">
+            <div class="form-group col-6">
+              <label for="service-issue-type">Arıza Tipi</label>
+              <select class="form-control" id="service-issue-type">
+                <option value="batarya">Batarya / Şarj</option>
+                <option value="fren">Fren Sistemi</option>
+                <option value="lastik">Lastik / Teker</option>
+                <option value="gps">GPS / Kilit</option>
+                <option value="genel">Genel Bakım</option>
+              </select>
+            </div>
+            <div class="form-group col-6">
+              <label for="service-priority">Öncelik</label>
+              <select class="form-control" id="service-priority">
+                <option value="dusuk">Düşük</option>
+                <option value="orta" selected>Orta</option>
+                <option value="kritik">Kritik</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group mb-0">
+            <label for="service-notes">Teknisyen Notu</label>
+            <textarea class="form-control" id="service-notes" rows="2" style="height: auto;" placeholder="Arıza detayı veya konum notu..."></textarea>
+          </div>
+          <div id="service-ticket-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="dk-btn dk-btn--ghost" data-dismiss="modal">İptal</button>
+          <button type="button" class="dk-btn dk-btn--primary" id="submit-service-ticket-btn">Talebi Gönder &amp; Bakıma Al</button>
         </div>
       </div>
     </div>
