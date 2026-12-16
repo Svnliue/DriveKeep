@@ -25,9 +25,11 @@ CREATE TABLE IF NOT EXISTS public.arac (
     fiyat_model_id INTEGER NOT NULL REFERENCES public.fiyatlandirmamodelleri (model_id),
     model VARCHAR(50) NOT NULL,
     durum VARCHAR(20) NOT NULL DEFAULT 'bos'
-        CHECK (durum IN ('bos', 'kiralandi', 'bakim')),
+        CHECK (durum IN ('bos', 'rezerve', 'kiralandi', 'bakim')),
     batarya_seviyesi NUMERIC(5, 2)
-        CHECK (batarya_seviyesi IS NULL OR (batarya_seviyesi >= 0 AND batarya_seviyesi <= 100))
+        CHECK (batarya_seviyesi IS NULL OR (batarya_seviyesi >= 0 AND batarya_seviyesi <= 100)),
+    rezerve_kullanici_id INTEGER,
+    rezerve_bitis_zamani TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS public.kullanici (
@@ -201,10 +203,12 @@ DECLARE
     v_tur_adi VARCHAR(50);
     v_acilis_ucreti NUMERIC(10, 2);
     v_bakiye NUMERIC(10, 2);
+    v_rezerve_kullanici_id INTEGER;
+    v_rezerve_bitis TIMESTAMPTZ;
 BEGIN
     -- Lock the vehicle row to prevent concurrent double-booking
-    SELECT a.durum, a.batarya_seviyesi, at.tur_adi, fm.acilis_ucreti
-    INTO v_durum, v_batarya, v_tur_adi, v_acilis_ucreti
+    SELECT a.durum, a.batarya_seviyesi, at.tur_adi, fm.acilis_ucreti, a.rezerve_kullanici_id, a.rezerve_bitis_zamani
+    INTO v_durum, v_batarya, v_tur_adi, v_acilis_ucreti, v_rezerve_kullanici_id, v_rezerve_bitis
     FROM public.arac a
     JOIN public.aracturu at ON a.tur_id = at.tur_id
     JOIN public.fiyatlandirmamodelleri fm ON a.fiyat_model_id = fm.model_id
@@ -216,7 +220,12 @@ BEGIN
             USING ERRCODE = 'P0002';
     END IF;
 
-    IF v_durum <> 'bos' THEN
+    IF v_durum = 'rezerve' THEN
+        IF v_rezerve_bitis > CURRENT_TIMESTAMP AND v_rezerve_kullanici_id IS DISTINCT FROM p_kullanici_id THEN
+            RAISE EXCEPTION 'Bu araç şu anda başka bir kullanıcı tarafından rezerve edilmiş.'
+                USING ERRCODE = 'P0001';
+        END IF;
+    ELSIF v_durum <> 'bos' THEN
         RAISE EXCEPTION 'Araç şu anda kiralanamaz (mevcut durum: %).', v_durum
             USING ERRCODE = 'P0001';
     END IF;
@@ -246,7 +255,9 @@ BEGIN
     RETURNING kiralama_id INTO p_kiralama_id;
 
     UPDATE public.arac
-    SET durum = 'kiralandi'
+    SET durum = 'kiralandi',
+        rezerve_kullanici_id = NULL,
+        rezerve_bitis_zamani = NULL
     WHERE arac_id = p_arac_id;
 END;
 $$;

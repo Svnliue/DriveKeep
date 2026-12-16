@@ -383,8 +383,20 @@ function matchesVehicleFilter(vehicle) {
   return true;
 }
 
+function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
 function createVehicleIcon(vehicle) {
   const isRented = vehicle.durum === 'kiralandi';
+  const isReserved = vehicle.durum === 'rezerve';
   const isInMaintenance = vehicle.durum === 'bakim';
   const isLow = isLowBatteryScooter(vehicle);
 
@@ -396,6 +408,8 @@ function createVehicleIcon(vehicle) {
     svg = PIN_SVGS.maintenance;
   } else if (isRented) {
     modifier = 'dk-pin--rented';
+  } else if (isReserved) {
+    modifier = 'dk-pin--reserved';
   } else if (isLow) {
     modifier = 'dk-pin--low';
   }
@@ -416,8 +430,14 @@ function createVehicleIcon(vehicle) {
 
 function buildPopupHtml(vehicle) {
   const isRented = vehicle.durum === 'kiralandi';
+  const isReserved = vehicle.durum === 'rezerve';
   const isInMaintenance = vehicle.durum === 'bakim';
   const isLow = isLowBatteryScooter(vehicle);
+  const isOwnReservation =
+    isReserved &&
+    currentUser &&
+    (Number(vehicle.rezerve_kullanici_id) === Number(currentUser.kullaniciId) ||
+      currentUser.rol === 'admin');
 
   const safeModel = escapeHtml(cleanModelName(vehicle.model));
   const safeId = escapeHtml(vehicle.arac_id);
@@ -440,9 +460,50 @@ function buildPopupHtml(vehicle) {
     `;
   }
 
+  let fareBlock = '';
+  if (selectedDropoffCoords && !isInMaintenance && !isRented) {
+    const distM = calculateDistanceMeters(
+      Number(vehicle.enlem),
+      Number(vehicle.boylam),
+      selectedDropoffCoords.lat,
+      selectedDropoffCoords.lon
+    );
+    const speedKmh = vehicle.tur_adi === 'Bisiklet' ? 12 : 15;
+    const estMin = Math.max(1, Math.ceil(distM / ((speedKmh * 1000) / 60)));
+    const openFee = Number(vehicle.acilis_ucreti ?? (vehicle.tur_adi === 'Bisiklet' ? 10 : 15));
+    const minFee = Number(vehicle.dakika_ucreti ?? (vehicle.tur_adi === 'Bisiklet' ? 2 : 3.5));
+    const estTotal = (openFee + estMin * minFee).toFixed(2);
+    const distLabel = distM >= 1000 ? `${(distM / 1000).toFixed(2)} km` : `${distM} m`;
+    fareBlock = `
+      <div class="dk-fare-box">
+        Seçili hedefe: <span class="mono">${distLabel}</span> · ~${estMin} dk · <strong>${estTotal} TL</strong>
+      </div>
+    `;
+  }
+
   let footerBlock = '';
-  if (!isRented && !isInMaintenance && !isLow) {
-    footerBlock = `<button type="button" class="dk-btn dk-btn--primary btn-block rent-vehicle-btn" data-arac-id="${safeId}">Kiralamayı Başlat</button>`;
+  if (isReserved) {
+    const remainingMin = vehicle.rezerve_bitis_zamani
+      ? Math.max(1, Math.ceil((new Date(vehicle.rezerve_bitis_zamani) - Date.now()) / 60000))
+      : 10;
+    if (isOwnReservation) {
+      footerBlock = `
+        <div class="dk-popup-status dk-popup-status--warn mb-2">Sizin için ayrıldı · ${remainingMin} dk kaldı</div>
+        <div class="d-flex flex-column" style="gap: 6px;">
+          <button type="button" class="dk-btn dk-btn--primary btn-block rent-vehicle-btn" data-arac-id="${safeId}">Kiralamayı Başlat</button>
+          <button type="button" class="dk-btn dk-btn--ghost btn-block cancel-reserve-btn" data-arac-id="${safeId}">Rezervi İptal Et</button>
+        </div>
+      `;
+    } else {
+      footerBlock = `<div class="dk-popup-status dk-popup-status--warn">Rezerve edildi (${remainingMin} dk)</div>`;
+    }
+  } else if (!isRented && !isInMaintenance && !isLow) {
+    footerBlock = `
+      <div class="d-flex flex-column" style="gap: 6px;">
+        <button type="button" class="dk-btn dk-btn--primary btn-block rent-vehicle-btn" data-arac-id="${safeId}">Kiralamayı Başlat</button>
+        <button type="button" class="dk-btn dk-btn--ghost btn-block reserve-vehicle-btn" data-arac-id="${safeId}">10 dk Rezerve Et</button>
+      </div>
+    `;
   } else if (isInMaintenance) {
     footerBlock = '<div class="dk-popup-status dk-popup-status--muted">Bakımda — Kiralanamaz</div>';
   } else if (isRented) {
@@ -459,6 +520,7 @@ function buildPopupHtml(vehicle) {
       </div>
       <div class="dk-popup-meta">${safeType}</div>
       ${batteryBlock}
+      ${fareBlock}
       ${footerBlock}
     </div>
   `;
@@ -781,6 +843,10 @@ map.on('click', async (e) => {
 
   const { lat, lng: lon } = e.latlng;
   selectedDropoffCoords = { lat, lon };
+  for (const [id, marker] of vehicleMarkersById.entries()) {
+    const v = vehiclesById.get(id);
+    if (v) marker.setPopupContent(buildPopupHtml(v));
+  }
 
   L.marker([lat, lon], {
     icon: L.divIcon({
@@ -982,6 +1048,39 @@ async function confirmEndRental() {
   }
 }
 
+async function reserveVehicle(aracId) {
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+  try {
+    const res = await apiFetch(`/araclar/${aracId}/rezerve`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.message || 'Araç rezerve edilemedi.');
+      return;
+    }
+    await Promise.all([loadVehicleMarkers(), loadAdminPanel()]);
+  } catch {
+    alert('Sunucuya bağlanılamadı.');
+  }
+}
+
+async function cancelVehicleReservation(aracId) {
+  if (!currentUser) return;
+  try {
+    const res = await apiFetch(`/araclar/${aracId}/rezerve`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.message || 'Rezervasyon iptal edilemedi.');
+      return;
+    }
+    await Promise.all([loadVehicleMarkers(), loadAdminPanel()]);
+  } catch {
+    alert('Sunucuya bağlanılamadı.');
+  }
+}
+
 // ============================================================================
 // 7. Dashboard Verilerini Yükleme
 // ============================================================================
@@ -991,6 +1090,9 @@ function createStatusBadge(durum) {
   if (durum === 'bos') {
     span.className = 'dk-badge dk-badge--success';
     span.textContent = 'Müsait';
+  } else if (durum === 'rezerve') {
+    span.className = 'dk-badge dk-badge--warn';
+    span.textContent = 'Rezerve';
   } else if (durum === 'kiralandi') {
     span.className = 'dk-badge dk-badge--sky';
     span.textContent = 'Kirada';
@@ -1869,14 +1971,34 @@ function initEventListeners() {
     clearRouteBtn.addEventListener('click', clearVehicleRoute);
   }
 
-  // Leaflet popup "Kirala" delegation
+  // Leaflet popup "Kirala / Rezerve Et / Rezervi İptal Et" delegation
   document.addEventListener('click', (e) => {
-    const btn = e.target.closest('.rent-vehicle-btn');
-    if (btn) {
-      const aracId = btn.getAttribute('data-arac-id');
+    const rentBtn = e.target.closest('.rent-vehicle-btn');
+    if (rentBtn) {
+      const aracId = rentBtn.getAttribute('data-arac-id');
       if (aracId) {
         map.closePopup();
         openRentalModal(aracId);
+      }
+      return;
+    }
+
+    const reserveBtn = e.target.closest('.reserve-vehicle-btn');
+    if (reserveBtn) {
+      const aracId = reserveBtn.getAttribute('data-arac-id');
+      if (aracId) {
+        map.closePopup();
+        reserveVehicle(aracId);
+      }
+      return;
+    }
+
+    const cancelReserveBtn = e.target.closest('.cancel-reserve-btn');
+    if (cancelReserveBtn) {
+      const aracId = cancelReserveBtn.getAttribute('data-arac-id');
+      if (aracId) {
+        map.closePopup();
+        cancelVehicleReservation(aracId);
       }
     }
   });

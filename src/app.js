@@ -122,7 +122,14 @@ function createApp({
   app.use('/api/auth/register', authLimiter);
   app.use('/api/cuzdan/yukle', walletLimiter);
   app.use('/api/auth', createAuthRouter(db, { authenticate: auth.authenticate, env }));
-  app.use('/api/araclar', createVehiclesRouter(db));
+  app.use(
+    '/api/araclar',
+    createVehiclesRouter(db, {
+      authenticate: auth.authenticate,
+      realtimeHub,
+      opsEventLog: resolvedOpsLog,
+    })
+  );
   app.use(
     '/api/kiralamalar',
     createRentalsRouter(db, {
