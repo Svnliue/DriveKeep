@@ -14,6 +14,7 @@ export function initRealtimeStream({
   onOpsEvent,
   onSimulationStatus,
   onZonesUpdated,
+  onRentalEnded,
   onFleetRefresh,
 }) {
   if (typeof EventSource === 'undefined') return null;
@@ -55,7 +56,15 @@ export function initRealtimeStream({
   });
 
   source.addEventListener('rental:started', () => onFleetRefresh && onFleetRefresh());
-  source.addEventListener('rental:ended', () => onFleetRefresh && onFleetRefresh());
+  source.addEventListener('rental:ended', (event) => {
+    try {
+      const payload = JSON.parse(event.data);
+      if (onRentalEnded) onRentalEnded(payload);
+    } catch {
+      // ignore parse error
+    }
+    if (onFleetRefresh) onFleetRefresh();
+  });
   source.addEventListener('fleet:updated', () => onFleetRefresh && onFleetRefresh());
 
   return source;

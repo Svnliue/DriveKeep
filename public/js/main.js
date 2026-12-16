@@ -228,6 +228,38 @@ function initEventListeners() {
   }
 }
 
+function showBalanceCutoffBanner(payload) {
+  if (!payload || payload.reason !== 'balance_exhausted') return;
+  if (!state.currentUser) return;
+  const isOwner = Number(payload.kullaniciId) === Number(state.currentUser.kullaniciId);
+  if (!isOwner) return;
+
+  const existing = document.getElementById('dk-balance-cutoff-alert');
+  if (existing) existing.remove();
+
+  const workspace = document.querySelector('.dk-workspace');
+  if (!workspace) return;
+
+  const banner = document.createElement('div');
+  banner.id = 'dk-balance-cutoff-alert';
+  banner.className = 'alert alert-warning d-flex align-items-center justify-content-between mb-3';
+  banner.setAttribute('role', 'alert');
+
+  const text = document.createElement('span');
+  text.textContent = `Cüzdan bakiyeniz tükendiği için #${payload.kiralamaId} numaralı sürüşünüz otomatik olarak sonlandırıldı (${payload.toplamUcret || '0.00 TL'}).`;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'close ml-3';
+  closeBtn.setAttribute('aria-label', 'Kapat');
+  closeBtn.innerHTML = '&times;';
+  closeBtn.addEventListener('click', () => banner.remove());
+
+  banner.appendChild(text);
+  banner.appendChild(closeBtn);
+  workspace.prepend(banner);
+}
+
 async function bootstrap() {
   setAdminRefreshHook(refreshAll);
   initDarkMode();
@@ -244,6 +276,7 @@ async function bootstrap() {
       loadGeofenceZones();
       loadAdminPanel();
     },
+    onRentalEnded: showBalanceCutoffBanner,
     onFleetRefresh: refreshAll,
   });
 
