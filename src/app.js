@@ -52,7 +52,7 @@ function createApp({
 } = {}) {
   const app = express();
   const auth = createAuthMiddleware(env);
-  const resolvedOpsLog = opsEventLog || createOpsEventLog({ realtimeHub });
+  const resolvedOpsLog = opsEventLog || createOpsEventLog({ db, realtimeHub });
   const resolvedDemoSim =
     demoSimulator ||
     createDemoTrafficSimulator({

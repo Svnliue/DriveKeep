@@ -220,5 +220,46 @@ describe('Admin Simulation Control Endpoints (/api/admin/simulasyon)', () => {
     const stopBody = await stopRes.json();
     assert.equal(stopBody.active, false);
     assert.ok(stopBody.events.some((e) => e.type === 'simulation:stopped'));
+
+    const auditRes = await fetch(`${baseUrl}/api/admin/audit?limit=10`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(auditRes.status, 200);
+    const auditBody = await auditRes.json();
+    assert.ok(auditBody.count >= 2);
+  });
+
+  it('persists opsEventLog entries to operasyon_loglari and hydrates on startup', async () => {
+    const persisted = [];
+    const mockDb = {
+      async query(sql, params) {
+        if (sql.includes('INSERT INTO public.operasyon_loglari')) {
+          persisted.push({
+            log_id: persisted.length + 1,
+            olay_tipi: params[0],
+            seviye: params[1],
+            mesaj: params[2],
+            meta: JSON.parse(params[3]),
+            olusturma_zamani: params[4],
+          });
+          return { rows: [] };
+        }
+        if (sql.includes('FROM public.operasyon_loglari')) {
+          return { rows: persisted.slice().reverse() };
+        }
+        return { rows: [] };
+      },
+    };
+
+    const logA = createOpsEventLog({ db: mockDb });
+    logA.record('geofence:blocked', 'warning', 'Yasak park engeli', { aracId: 5 });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(persisted.length, 1);
+
+    const logB = createOpsEventLog({ db: mockDb });
+    const hydrated = await logB.hydrate();
+    assert.equal(hydrated.length, 1);
+    assert.equal(hydrated[0].type, 'geofence:blocked');
+    assert.equal(hydrated[0].meta.aracId, 5);
   });
 });
