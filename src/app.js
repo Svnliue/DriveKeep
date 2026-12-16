@@ -20,6 +20,7 @@ const createAdminRouter = require('./routes/admin');
 const createServiceRouter = require('./routes/service');
 const createAdminZonesRouter = require('./routes/adminZones');
 const createAnalyticsRouter = require('./routes/analytics');
+const { buildOpenApiSpec, renderSwaggerHtml } = require('./docs/openapi');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 function buildCorsOptions(env = process.env) {
@@ -111,6 +112,15 @@ function createApp({
     } catch {
       res.status(503).json({ status: 'degraded', database: 'disconnected' });
     }
+  });
+
+  // OpenAPI 3.0 specification & interactive Swagger UI
+  const openApiSpec = buildOpenApiSpec();
+  app.get('/api/openapi.json', (req, res) => {
+    res.json(openApiSpec);
+  });
+  app.get('/api/docs', (req, res) => {
+    res.type('html').send(renderSwaggerHtml());
   });
 
   // Real-time Server-Sent Events stream for live fleet updates (with per-IP cap)

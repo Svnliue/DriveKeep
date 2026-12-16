@@ -1,0 +1,377 @@
+function buildOpenApiSpec() {
+  return {
+    openapi: '3.0.3',
+    info: {
+      title: 'DriveKeep Micro-Mobility & GIS API',
+      version: '3.1.0',
+      description:
+        'Amasya mikro-mobilite (scooter ve bisiklet) canlı GPS takibi, PostGIS geofencing, sanal cüzdan, araç rezervasyonu, servis yönetimi ve filo analitik API dokümantasyonu.',
+      license: { name: 'MIT' },
+    },
+    servers: [{ url: '/', description: 'Aktif DriveKeep Sunucusu' }],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      },
+      schemas: {
+        ErrorResponse: {
+          type: 'object',
+          properties: {
+            message: { type: 'string' },
+          },
+        },
+        VehicleLocation: {
+          type: 'object',
+          properties: {
+            arac_id: { type: 'integer' },
+            model: { type: 'string' },
+            tur_adi: { type: 'string', enum: ['Scooter', 'Bisiklet'] },
+            durum: { type: 'string', enum: ['bos', 'rezerve', 'kiralandi', 'bakim'] },
+            batarya_seviyesi: { type: 'number', nullable: true },
+            enlem: { type: 'number' },
+            boylam: { type: 'number' },
+            acilis_ucreti: { type: 'number' },
+            dakika_ucreti: { type: 'number' },
+          },
+        },
+      },
+    },
+    tags: [
+      { name: 'System', description: 'Sağlık kontrolü ve canlı SSE akışı' },
+      { name: 'Auth', description: 'JWT kayıt, giriş ve oturum yönetimi' },
+      { name: 'Vehicles', description: 'PostGIS konum, yakın araç, rota, rezervasyon ve ücret tahmini' },
+      { name: 'Zones', description: 'PostGIS geofencing poligonları ve ST_Contains kontrolü' },
+      { name: 'Rentals', description: 'Atomik kiralama başlatma, bitirme ve geçmiş' },
+      { name: 'Wallet', description: 'Sanal cüzdan bakiyesi ve işlem defteri' },
+      { name: 'Admin', description: 'Filo yönetimi, servis merkezi, bölge editörü, analitik ve simülasyon' },
+    ],
+    paths: {
+      '/api/health': {
+        get: {
+          tags: ['System'],
+          summary: 'Sunucu, DB, SSE ve demo simülasyon durumu',
+          responses: { 200: { description: 'Sistem sağlıklı' }, 503: { description: 'DB bağlantısı yok' } },
+        },
+      },
+      '/api/stream': {
+        get: {
+          tags: ['System'],
+          summary: 'Canlı Server-Sent Events (SSE) akışı',
+          responses: { 200: { description: 'text/event-stream akışı' }, 429: { description: 'Bağlantı limiti aşıldı' } },
+        },
+      },
+      '/api/auth/register': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Yeni kullanıcı kaydı',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['adSoyad', 'eposta', 'telefon', 'sifre'],
+                  properties: {
+                    adSoyad: { type: 'string' },
+                    eposta: { type: 'string', format: 'email' },
+                    telefon: { type: 'string' },
+                    sifre: { type: 'string', minLength: 6 },
+                  },
+                },
+              },
+            },
+          },
+          responses: { 201: { description: 'Kullanıcı oluşturuldu ve JWT döndürüldü' } },
+        },
+      },
+      '/api/auth/login': {
+        post: {
+          tags: ['Auth'],
+          summary: 'E-posta ve şifre ile giriş',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['eposta', 'sifre'],
+                  properties: {
+                    eposta: { type: 'string', example: 'admin@drivekeep.local' },
+                    sifre: { type: 'string', example: 'Admin123!' },
+                  },
+                },
+              },
+            },
+          },
+          responses: { 200: { description: 'JWT token ve kullanıcı profili' }, 401: { description: 'Geçersiz bilgi' } },
+        },
+      },
+      '/api/auth/me': {
+        get: {
+          tags: ['Auth'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Oturum açmış kullanıcı profili ve bakiyesi',
+          responses: { 200: { description: 'Kullanıcı profili' } },
+        },
+      },
+      '/api/araclar/konum': {
+        get: {
+          tags: ['Vehicles'],
+          summary: 'Tüm araçların güncel PostGIS konum, batarya, tarife ve rezervasyon durumları',
+          responses: {
+            200: {
+              description: 'Araç listesi',
+              content: {
+                'application/json': {
+                  schema: { type: 'array', items: { $ref: '#/components/schemas/VehicleLocation' } },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/araclar/yakin': {
+        get: {
+          tags: ['Vehicles'],
+          summary: 'Verilen koordinata en yakın müsait araçlar (PostGIS KNN + ST_Distance)',
+          parameters: [
+            { name: 'lat', in: 'query', required: true, schema: { type: 'number', example: 40.6525 } },
+            { name: 'lon', in: 'query', required: true, schema: { type: 'number', example: 35.835 } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 3 } },
+          ],
+          responses: { 200: { description: 'Mesafeye göre sıralı araç listesi' } },
+        },
+      },
+      '/api/araclar/isi-haritasi': {
+        get: {
+          tags: ['Vehicles'],
+          summary: 'Talep yoğunluğu ısı haritası koordinat kümeleri',
+          responses: { 200: { description: 'Ağırlıklı enlem/boylam noktaları' } },
+        },
+      },
+      '/api/araclar/{id}/rota': {
+        get: {
+          tags: ['Vehicles'],
+          summary: 'Aracın kronolojik GPS sürüş geçmişi (Polyline)',
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 } },
+          ],
+          responses: { 200: { description: 'GPS nokta dizisi' } },
+        },
+      },
+      '/api/araclar/{id}/tahmin': {
+        get: {
+          tags: ['Vehicles'],
+          summary: 'Hedef koordinata tahmini sürüş süresi ve ücret hesabı',
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+            { name: 'lat', in: 'query', required: true, schema: { type: 'number' } },
+            { name: 'lon', in: 'query', required: true, schema: { type: 'number' } },
+          ],
+          responses: { 200: { description: 'Mesafe, tahmini süre ve tutar' } },
+        },
+      },
+      '/api/araclar/{id}/rezerve': {
+        post: {
+          tags: ['Vehicles'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Aracı 10 dakika boyunca rezerve et',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 201: { description: 'Rezervasyon oluşturuldu' }, 409: { description: 'Araç müsait değil' } },
+        },
+        delete: {
+          tags: ['Vehicles'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Aktif araç rezervasyonunu iptal et',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Rezervasyon iptal edildi' } },
+        },
+      },
+      '/api/bolgeler': {
+        get: {
+          tags: ['Zones'],
+          summary: 'Aktif PostGIS geofence poligonları (GeoJSON)',
+          responses: { 200: { description: 'GeoJSON poligon listesi' } },
+        },
+      },
+      '/api/bolgeler/kontrol': {
+        get: {
+          tags: ['Zones'],
+          summary: 'Koordinat için park/hız bölgesi doğrulaması (ST_Contains)',
+          parameters: [
+            { name: 'lat', in: 'query', required: true, schema: { type: 'number' } },
+            { name: 'lon', in: 'query', required: true, schema: { type: 'number' } },
+          ],
+          responses: { 200: { description: 'Geofence değerlendirme sonucu' } },
+        },
+      },
+      '/api/kiralamalar/aktif': {
+        get: {
+          tags: ['Rentals'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Aktif kiralamalar',
+          responses: { 200: { description: 'Aktif kiralama listesi' } },
+        },
+      },
+      '/api/kiralamalar/gecmis': {
+        get: {
+          tags: ['Rentals'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Tamamlanan kiralamalar',
+          responses: { 200: { description: 'Geçmiş kiralama listesi' } },
+        },
+      },
+      '/api/kiralamalar/baslat': {
+        post: {
+          tags: ['Rentals'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Atomik kiralama başlatma (Stored Procedure)',
+          responses: { 201: { description: 'Kiralama başlatıldı' } },
+        },
+      },
+      '/api/kiralamalar/bitir': {
+        post: {
+          tags: ['Rentals'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Geofence & cüzdan kontrollü atomik kiralama bitirme',
+          responses: { 200: { description: 'Kiralama bitirildi' }, 422: { description: 'Yasak park / hizmet alanı dışı' } },
+        },
+      },
+      '/api/cuzdan': {
+        get: {
+          tags: ['Wallet'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Sanal cüzdan bakiyesi ve işlem defteri',
+          responses: { 200: { description: 'Bakiye ve işlemler' } },
+        },
+      },
+      '/api/cuzdan/yukle': {
+        post: {
+          tags: ['Wallet'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Sanal cüzdana bakiye yükleme (10–5000 TL)',
+          responses: { 201: { description: 'Bakiye yüklendi' } },
+        },
+      },
+      '/api/admin/ozet': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Filo KPI ve toplam gelir özeti',
+          responses: { 200: { description: 'KPI özeti' } },
+        },
+      },
+      '/api/admin/araclar': {
+        post: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Filoya yeni araç ekleme',
+          responses: { 201: { description: 'Araç eklendi' } },
+        },
+      },
+      '/api/admin/servis': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Servis ekipleri rehberi ve bakım talepleri',
+          responses: { 200: { description: 'Ekipler ve talepler' } },
+        },
+      },
+      '/api/admin/bolgeler': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Tüm geofence bölgelerini listele',
+          responses: { 200: { description: 'Bölge listesi' } },
+        },
+        post: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Yeni PostGIS Polygon bölgesi oluştur',
+          responses: { 201: { description: 'Bölge eklendi' } },
+        },
+      },
+      '/api/admin/analitik': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Günlük gelir, saatlik talep ve araç kullanım analitiği',
+          responses: { 200: { description: 'Analitik verileri' } },
+        },
+      },
+      '/api/admin/analitik/rapor': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Kiralama raporunu CSV veya JSON olarak indir',
+          parameters: [
+            { name: 'format', in: 'query', schema: { type: 'string', enum: ['csv', 'json'], default: 'csv' } },
+          ],
+          responses: { 200: { description: 'İndirilebilir rapor dosyası' } },
+        },
+      },
+      '/api/admin/simulasyon': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Canlı demo trafik durumu ve son operasyon olayları',
+          responses: { 200: { description: 'Simülasyon durumu' } },
+        },
+        post: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Canlı demo trafiğini aç/kapat',
+          responses: { 200: { description: 'Simülasyon güncellendi' } },
+        },
+      },
+      '/api/admin/audit': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Kalıcı PostgreSQL operasyon denetim kayıtları',
+          responses: { 200: { description: 'Audit kayıt listesi' } },
+        },
+      },
+    },
+  };
+}
+
+function renderSwaggerHtml() {
+  return `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DriveKeep API Dokümantasyonu (OpenAPI 3.0)</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
+  <style>
+    body { margin: 0; background: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
+    .topbar { display: none; }
+  </style>
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+  <script>
+    window.onload = function () {
+      window.SwaggerUIBundle({
+        url: '/api/openapi.json',
+        dom_id: '#swagger-ui',
+        deepLinking: true,
+        persistAuthorization: true,
+      });
+    };
+  </script>
+</body>
+</html>`;
+}
+
+module.exports = {
+  buildOpenApiSpec,
+  renderSwaggerHtml,
+};
