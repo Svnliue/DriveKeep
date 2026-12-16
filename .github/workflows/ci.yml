@@ -27,6 +27,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run ESLint code quality checks
+        run: npm run lint
+
       - name: Run unit and API integration tests
         run: npm test
 

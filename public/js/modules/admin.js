@@ -1,4 +1,3 @@
-/* global $ */
 import {
   state,
   cleanModelName,

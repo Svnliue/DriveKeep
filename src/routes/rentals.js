@@ -175,7 +175,7 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
         ? await db.getClient()
         : { query: db.query.bind(db), release() {} };
 
-    let rentalData = null;
+    let rentalData;
     let kalanBakiye = null;
 
     try {

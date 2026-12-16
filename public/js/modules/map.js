@@ -1,4 +1,3 @@
-/* global L, $ */
 import {
   AMASYA_LAT,
   AMASYA_LON,
@@ -294,7 +293,7 @@ export function buildPopupHtml(vehicle) {
     `;
   }
 
-  let footerBlock = '';
+  let footerBlock;
   if (isReserved) {
     const remainingMin = vehicle.rezerve_bitis_zamani
       ? Math.max(1, Math.ceil((new Date(vehicle.rezerve_bitis_zamani) - Date.now()) / 60000))

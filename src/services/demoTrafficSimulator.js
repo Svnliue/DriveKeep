@@ -60,7 +60,7 @@ function createDemoTrafficSimulator({
 
     const surusModu = pickRandom(DRIVE_MODES, randomFn) || 'Standart';
     const client = await db.getClient();
-    let kiralamaId = null;
+    let kiralamaId;
 
     try {
       await client.query('BEGIN');
@@ -143,8 +143,8 @@ function createDemoTrafficSimulator({
         ? await db.getClient()
         : { query: db.query.bind(db), release() {} };
 
-    let ended = null;
-    let feeNumeric = 0;
+    let ended;
+    let feeNumeric;
 
     try {
       await client.query('BEGIN');

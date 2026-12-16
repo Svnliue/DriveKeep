@@ -1,4 +1,3 @@
-/* global $ */
 import { API_URL, state, clearBoxError, showBoxError } from './state.js';
 import { getAuthToken, setAuthToken, apiFetch } from './api.js';
 

@@ -1,4 +1,3 @@
-/* global $ */
 import { AMASYA_LAT, AMASYA_LON, state, clearBoxError } from './modules/state.js';
 import {
   initDarkMode,

@@ -40,7 +40,7 @@ async function runMigrations(migrationsDir = path.join(__dirname, '..', 'db', 'm
         console.log(`Migration uygulandı: ${file}`);
       } catch (err) {
         await client.query('ROLLBACK');
-        throw new Error(`Migration başarısız (${file}): ${err.message}`);
+        throw new Error(`Migration başarısız (${file}): ${err.message}`, { cause: err });
       }
     }
 
