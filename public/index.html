@@ -92,6 +92,19 @@
             <button type="button" class="dk-recenter-btn d-none" id="clear-route-btn" title="Çizilen rotayı haritadan kaldır">
               <i class="fas fa-times" aria-hidden="true"></i> Rotayı Temizle
             </button>
+            <button type="button" class="dk-recenter-btn d-none" id="start-zone-draw-btn" title="Haritada yeni geofence poligonu çiz (Admin)">
+              <i class="fas fa-draw-polygon" aria-hidden="true"></i> Bölge Çiz
+            </button>
+          </div>
+
+          <!-- Admin Poligon Çizim Araç Çubuğu -->
+          <div class="dk-zone-draw-bar d-none" id="zone-draw-bar">
+            <span id="zone-draw-hint">Haritaya en az 3 köşe noktası tıklayın (0 nokta)</span>
+            <div class="dk-action-row">
+              <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm" id="zone-draw-undo-btn">Geri Al</button>
+              <button type="button" class="dk-btn dk-btn--primary dk-btn--sm" id="zone-draw-finish-btn" disabled>Kaydet</button>
+              <button type="button" class="dk-btn dk-btn--danger-soft dk-btn--sm" id="zone-draw-cancel-btn">İptal</button>
+            </div>
           </div>
 
           <div id="mapid" role="region" aria-label="Amasya araç takip haritası"></div>
@@ -111,6 +124,10 @@
             <label class="dk-switch" for="toggle-zones-switch">
               <input type="checkbox" id="toggle-zones-switch" checked>
               <span>Bölgeler</span>
+            </label>
+            <label class="dk-switch" for="toggle-heatmap-switch">
+              <input type="checkbox" id="toggle-heatmap-switch">
+              <span>Isı Haritası</span>
             </label>
           </div>
         </section>
@@ -197,8 +214,14 @@
             <button type="button" class="dk-admin-tab" data-admin-tab="service">
               Servis &amp; İletişim <span class="dk-count-pill ml-1" id="open-tickets-count">0</span>
             </button>
+            <button type="button" class="dk-admin-tab" data-admin-tab="zones">
+              Bölgeler <span class="dk-count-pill ml-1" id="admin-zones-count">0</span>
+            </button>
             <button type="button" class="dk-admin-tab" data-admin-tab="ops">
               Canlı Akış &amp; Demo <span class="dk-count-pill ml-1" id="ops-events-count">0</span>
+            </button>
+            <button type="button" class="dk-admin-tab" data-admin-tab="analytics">
+              Analitik &amp; Rapor
             </button>
           </div>
         </div>
@@ -278,7 +301,34 @@
         </div>
       </div>
 
-      <!-- Sekme 3: Canlı Demo Trafiği & Operasyon Akışı -->
+      <!-- Sekme 3: Geofence Bölge Yönetimi -->
+      <div id="admin-tab-zones" class="d-none">
+        <div class="d-flex align-items-center justify-content-between flex-wrap mb-3" style="gap: 8px;">
+          <div class="small text-muted">
+            Harita üzerindeki <strong>Bölge Çiz</strong> butonuyla yeni yasak park, düşük hız veya hizmet alanı poligonları çizebilirsiniz.
+          </div>
+          <button type="button" class="dk-btn dk-btn--primary dk-btn--sm" id="admin-draw-zone-shortcut">
+            <i class="fas fa-draw-polygon" aria-hidden="true"></i> Haritada Yeni Bölge Çiz
+          </button>
+        </div>
+        <div class="dk-table-wrap">
+          <table class="dk-table" id="admin-zones-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Bölge Adı</th>
+                <th>Tip</th>
+                <th>Hız Limiti</th>
+                <th>Durum</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Sekme 4: Canlı Demo Trafiği & Operasyon Akışı -->
       <div id="admin-tab-ops" class="d-none">
         <div class="dk-sim-control mb-4">
           <div class="dk-sim-info">
@@ -299,6 +349,34 @@
         <div class="small font-weight-bold text-muted text-uppercase mb-2">Canlı Operasyon Akışı (SSE)</div>
         <div id="ops-event-feed" class="dk-ops-feed">
           <div class="dk-empty">Henüz canlı operasyon olayı kaydedilmedi.</div>
+        </div>
+      </div>
+
+      <!-- Sekme 5: Analitik & Dışa Aktarma -->
+      <div id="admin-tab-analytics" class="d-none">
+        <div class="d-flex align-items-center justify-content-between flex-wrap mb-3" style="gap: 8px;">
+          <div class="small text-muted">
+            PostGIS kiralama &amp; telemetri kayıtlarından üretilen gelir, kullanım ve yoğunluk analizi.
+          </div>
+          <div class="dk-action-row">
+            <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm" id="export-csv-btn">
+              <i class="fas fa-file-csv" aria-hidden="true"></i> CSV İndir
+            </button>
+            <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm" id="export-json-btn">
+              <i class="fas fa-file-code" aria-hidden="true"></i> JSON İndir
+            </button>
+          </div>
+        </div>
+
+        <div class="dk-analytics-grid mb-4">
+          <div class="dk-chart-card">
+            <div class="dk-chart-title">Günlük Gelir Dağılımı</div>
+            <div id="analytics-daily-chart" class="dk-bar-list"></div>
+          </div>
+          <div class="dk-chart-card">
+            <div class="dk-chart-title">En Çok Kullanılan Araçlar</div>
+            <div id="analytics-top-vehicles" class="dk-bar-list"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -646,6 +724,46 @@
         <div class="modal-footer">
           <button type="button" class="dk-btn dk-btn--ghost" data-dismiss="modal">İptal</button>
           <button type="button" class="dk-btn dk-btn--primary" id="submit-service-ticket-btn">Talebi Gönder &amp; Bakıma Al</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Geofence Bölge Kaydetme Modalı -->
+  <div class="modal fade" id="zoneEditorModal" tabindex="-1" role="dialog" aria-labelledby="zoneEditorModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
+          <h5 class="modal-title" id="zoneEditorModalLabel">Yeni Geofence Bölgesi Kaydet</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="zone-editor-name">Bölge Adı</label>
+            <input type="text" class="form-control" id="zone-editor-name" placeholder="Örn: Müze Meydanı Yasak Park">
+          </div>
+          <div class="form-row">
+            <div class="form-group col-7">
+              <label for="zone-editor-type">Bölge Tipi</label>
+              <select class="form-control" id="zone-editor-type">
+                <option value="yasak_park">Yasak Park Alanı</option>
+                <option value="dusuk_hiz">Düşük Hız Bölgesi</option>
+                <option value="hizmet_alani">Hizmet Alanı</option>
+              </select>
+            </div>
+            <div class="form-group col-5">
+              <label for="zone-editor-speed">Hız Limiti (km/s)</label>
+              <input type="number" min="5" max="50" class="form-control mono" id="zone-editor-speed" placeholder="12">
+            </div>
+          </div>
+          <div class="small text-muted" id="zone-editor-points-summary"></div>
+          <div id="zone-editor-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="dk-btn dk-btn--ghost" data-dismiss="modal">İptal</button>
+          <button type="button" class="dk-btn dk-btn--primary" id="submit-zone-editor-btn">Bölgeyi Kaydet</button>
         </div>
       </div>
     </div>

@@ -18,6 +18,8 @@ const createTelemetryRouter = require('./routes/telemetry');
 const createWalletRouter = require('./routes/wallet');
 const createAdminRouter = require('./routes/admin');
 const createServiceRouter = require('./routes/service');
+const createAdminZonesRouter = require('./routes/adminZones');
+const createAnalyticsRouter = require('./routes/analytics');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 function buildCorsOptions(env = process.env) {
@@ -121,7 +123,14 @@ function createApp({
   app.use('/api/auth/register', authLimiter);
   app.use('/api/cuzdan/yukle', walletLimiter);
   app.use('/api/auth', createAuthRouter(db, { authenticate: auth.authenticate, env }));
-  app.use('/api/araclar', createVehiclesRouter(db));
+  app.use(
+    '/api/araclar',
+    createVehiclesRouter(db, {
+      authenticate: auth.authenticate,
+      realtimeHub,
+      opsEventLog: resolvedOpsLog,
+    })
+  );
   app.use(
     '/api/kiralamalar',
     createRentalsRouter(db, {
@@ -148,6 +157,22 @@ function createApp({
       requireRole: auth.requireRole,
       realtimeHub,
       opsEventLog: resolvedOpsLog,
+    })
+  );
+  app.use(
+    '/api/admin/bolgeler',
+    createAdminZonesRouter(db, {
+      authenticate: auth.authenticate,
+      requireRole: auth.requireRole,
+      realtimeHub,
+      opsEventLog: resolvedOpsLog,
+    })
+  );
+  app.use(
+    '/api/admin/analitik',
+    createAnalyticsRouter(db, {
+      authenticate: auth.authenticate,
+      requireRole: auth.requireRole,
     })
   );
   app.use(

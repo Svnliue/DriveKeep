@@ -124,6 +124,10 @@ function renderAuthState() {
     if (adminPanel) {
       adminPanel.classList.toggle('d-none', !isAdmin);
     }
+    const drawBtn = document.getElementById('start-zone-draw-btn');
+    if (drawBtn) {
+      drawBtn.classList.toggle('d-none', !isAdmin);
+    }
   } else {
     userControls.classList.remove('d-flex');
     userControls.classList.add('d-none');
@@ -131,6 +135,10 @@ function renderAuthState() {
     guestControls.classList.add('d-flex');
     if (adminPanel) {
       adminPanel.classList.add('d-none');
+    }
+    const drawBtn = document.getElementById('start-zone-draw-btn');
+    if (drawBtn) {
+      drawBtn.classList.add('d-none');
     }
   }
 }
@@ -280,9 +288,44 @@ L.control
   .addTo(map);
 
 const zoneLayer = L.layerGroup().addTo(map);
+const heatmapLayer = L.layerGroup();
 const routeLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
 const locationMarkerGroup = L.layerGroup().addTo(map);
+
+async function loadHeatmap() {
+  heatmapLayer.clearLayers();
+  try {
+    const res = await apiFetch('/araclar/isi-haritasi');
+    if (!res.ok) return;
+    const points = await res.json();
+    if (!Array.isArray(points) || points.length === 0) return;
+
+    const maxWeight = Math.max(1, ...points.map((p) => Number(p.weight) || 1));
+    points.forEach((pt) => {
+      const intensity = Math.min(1, (Number(pt.weight) || 1) / maxWeight);
+      const color = intensity > 0.65 ? '#e11d48' : intensity > 0.35 ? '#f59e0b' : '#10b981';
+
+      L.circle([pt.lat, pt.lon], {
+        radius: 55 + intensity * 65,
+        stroke: false,
+        fillColor: color,
+        fillOpacity: 0.14 + intensity * 0.18,
+        interactive: false,
+      }).addTo(heatmapLayer);
+
+      L.circle([pt.lat, pt.lon], {
+        radius: 22 + intensity * 24,
+        stroke: false,
+        fillColor: color,
+        fillOpacity: 0.24 + intensity * 0.22,
+        interactive: false,
+      }).addTo(heatmapLayer);
+    });
+  } catch (err) {
+    console.error('Isı haritası yüklenemedi:', err);
+  }
+}
 
 function getZoneStyle(zoneType) {
   if (zoneType === 'hizmet_alani') {
@@ -375,8 +418,20 @@ function matchesVehicleFilter(vehicle) {
   return true;
 }
 
+function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
 function createVehicleIcon(vehicle) {
   const isRented = vehicle.durum === 'kiralandi';
+  const isReserved = vehicle.durum === 'rezerve';
   const isInMaintenance = vehicle.durum === 'bakim';
   const isLow = isLowBatteryScooter(vehicle);
 
@@ -388,6 +443,8 @@ function createVehicleIcon(vehicle) {
     svg = PIN_SVGS.maintenance;
   } else if (isRented) {
     modifier = 'dk-pin--rented';
+  } else if (isReserved) {
+    modifier = 'dk-pin--reserved';
   } else if (isLow) {
     modifier = 'dk-pin--low';
   }
@@ -408,8 +465,14 @@ function createVehicleIcon(vehicle) {
 
 function buildPopupHtml(vehicle) {
   const isRented = vehicle.durum === 'kiralandi';
+  const isReserved = vehicle.durum === 'rezerve';
   const isInMaintenance = vehicle.durum === 'bakim';
   const isLow = isLowBatteryScooter(vehicle);
+  const isOwnReservation =
+    isReserved &&
+    currentUser &&
+    (Number(vehicle.rezerve_kullanici_id) === Number(currentUser.kullaniciId) ||
+      currentUser.rol === 'admin');
 
   const safeModel = escapeHtml(cleanModelName(vehicle.model));
   const safeId = escapeHtml(vehicle.arac_id);
@@ -432,9 +495,50 @@ function buildPopupHtml(vehicle) {
     `;
   }
 
+  let fareBlock = '';
+  if (selectedDropoffCoords && !isInMaintenance && !isRented) {
+    const distM = calculateDistanceMeters(
+      Number(vehicle.enlem),
+      Number(vehicle.boylam),
+      selectedDropoffCoords.lat,
+      selectedDropoffCoords.lon
+    );
+    const speedKmh = vehicle.tur_adi === 'Bisiklet' ? 12 : 15;
+    const estMin = Math.max(1, Math.ceil(distM / ((speedKmh * 1000) / 60)));
+    const openFee = Number(vehicle.acilis_ucreti ?? (vehicle.tur_adi === 'Bisiklet' ? 10 : 15));
+    const minFee = Number(vehicle.dakika_ucreti ?? (vehicle.tur_adi === 'Bisiklet' ? 2 : 3.5));
+    const estTotal = (openFee + estMin * minFee).toFixed(2);
+    const distLabel = distM >= 1000 ? `${(distM / 1000).toFixed(2)} km` : `${distM} m`;
+    fareBlock = `
+      <div class="dk-fare-box">
+        Seçili hedefe: <span class="mono">${distLabel}</span> · ~${estMin} dk · <strong>${estTotal} TL</strong>
+      </div>
+    `;
+  }
+
   let footerBlock = '';
-  if (!isRented && !isInMaintenance && !isLow) {
-    footerBlock = `<button type="button" class="dk-btn dk-btn--primary btn-block rent-vehicle-btn" data-arac-id="${safeId}">Kiralamayı Başlat</button>`;
+  if (isReserved) {
+    const remainingMin = vehicle.rezerve_bitis_zamani
+      ? Math.max(1, Math.ceil((new Date(vehicle.rezerve_bitis_zamani) - Date.now()) / 60000))
+      : 10;
+    if (isOwnReservation) {
+      footerBlock = `
+        <div class="dk-popup-status dk-popup-status--warn mb-2">Sizin için ayrıldı · ${remainingMin} dk kaldı</div>
+        <div class="d-flex flex-column" style="gap: 6px;">
+          <button type="button" class="dk-btn dk-btn--primary btn-block rent-vehicle-btn" data-arac-id="${safeId}">Kiralamayı Başlat</button>
+          <button type="button" class="dk-btn dk-btn--ghost btn-block cancel-reserve-btn" data-arac-id="${safeId}">Rezervi İptal Et</button>
+        </div>
+      `;
+    } else {
+      footerBlock = `<div class="dk-popup-status dk-popup-status--warn">Rezerve edildi (${remainingMin} dk)</div>`;
+    }
+  } else if (!isRented && !isInMaintenance && !isLow) {
+    footerBlock = `
+      <div class="d-flex flex-column" style="gap: 6px;">
+        <button type="button" class="dk-btn dk-btn--primary btn-block rent-vehicle-btn" data-arac-id="${safeId}">Kiralamayı Başlat</button>
+        <button type="button" class="dk-btn dk-btn--ghost btn-block reserve-vehicle-btn" data-arac-id="${safeId}">10 dk Rezerve Et</button>
+      </div>
+    `;
   } else if (isInMaintenance) {
     footerBlock = '<div class="dk-popup-status dk-popup-status--muted">Bakımda — Kiralanamaz</div>';
   } else if (isRented) {
@@ -451,6 +555,7 @@ function buildPopupHtml(vehicle) {
       </div>
       <div class="dk-popup-meta">${safeType}</div>
       ${batteryBlock}
+      ${fareBlock}
       ${footerBlock}
     </div>
   `;
@@ -628,15 +733,155 @@ async function loadVehicleMarkers() {
   }
 }
 
+const zoneDrawLayer = L.layerGroup().addTo(map);
+let isDrawingZone = false;
+let zoneDrawPoints = [];
+
+function renderZoneDrawPreview() {
+  zoneDrawLayer.clearLayers();
+  const hint = document.getElementById('zone-draw-hint');
+  const finishBtn = document.getElementById('zone-draw-finish-btn');
+
+  if (hint) {
+    hint.textContent =
+      zoneDrawPoints.length < 3
+        ? `Haritaya en az 3 köşe noktası tıklayın (${zoneDrawPoints.length} nokta)`
+        : `${zoneDrawPoints.length} köşe seçildi — Kaydet'e basarak bölgeyi ekleyin`;
+  }
+  if (finishBtn) {
+    finishBtn.disabled = zoneDrawPoints.length < 3;
+  }
+
+  zoneDrawPoints.forEach((pt, idx) => {
+    L.circleMarker(pt, {
+      radius: 5,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: idx === 0 ? '#059669' : '#0284c7',
+      fillOpacity: 1,
+    }).addTo(zoneDrawLayer);
+  });
+
+  if (zoneDrawPoints.length >= 2) {
+    if (zoneDrawPoints.length >= 3) {
+      L.polygon(zoneDrawPoints, {
+        color: '#0284c7',
+        weight: 2,
+        dashArray: '5, 5',
+        fillColor: '#38bdf8',
+        fillOpacity: 0.2,
+      }).addTo(zoneDrawLayer);
+    } else {
+      L.polyline(zoneDrawPoints, {
+        color: '#0284c7',
+        weight: 2,
+        dashArray: '5, 5',
+      }).addTo(zoneDrawLayer);
+    }
+  }
+}
+
+function startZoneDrawing() {
+  if (!currentUser || currentUser.rol !== 'admin') return;
+  isDrawingZone = true;
+  zoneDrawPoints = [];
+  locationMarkerGroup.clearLayers();
+  renderZoneDrawPreview();
+  const bar = document.getElementById('zone-draw-bar');
+  if (bar) bar.classList.remove('d-none');
+  const mapEl = document.getElementById('mapid');
+  if (mapEl) {
+    mapEl.style.cursor = 'crosshair';
+    mapEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function cancelZoneDrawing() {
+  isDrawingZone = false;
+  zoneDrawPoints = [];
+  zoneDrawLayer.clearLayers();
+  const bar = document.getElementById('zone-draw-bar');
+  if (bar) bar.classList.add('d-none');
+  const mapEl = document.getElementById('mapid');
+  if (mapEl) mapEl.style.cursor = '';
+}
+
+function undoZoneDrawPoint() {
+  if (zoneDrawPoints.length > 0) {
+    zoneDrawPoints.pop();
+    renderZoneDrawPreview();
+  }
+}
+
+function openZoneEditorModal() {
+  if (zoneDrawPoints.length < 3) return;
+  clearBoxError('zone-editor-error');
+  document.getElementById('zone-editor-name').value = '';
+  document.getElementById('zone-editor-type').value = 'yasak_park';
+  document.getElementById('zone-editor-speed').value = '';
+  document.getElementById('zone-editor-points-summary').textContent = `${zoneDrawPoints.length} köşeli poligon PostGIS (SRID 4326) olarak kaydedilecek.`;
+  $('#zoneEditorModal').modal('show');
+}
+
+async function submitZoneEditor() {
+  clearBoxError('zone-editor-error');
+  const bolgeAdi = document.getElementById('zone-editor-name').value.trim();
+  const bolgeTipi = document.getElementById('zone-editor-type').value;
+  const maxHizRaw = document.getElementById('zone-editor-speed').value;
+
+  const payload = {
+    bolgeAdi,
+    bolgeTipi,
+    points: zoneDrawPoints,
+  };
+  if (maxHizRaw !== '') {
+    payload.maxHizKmh = Number(maxHizRaw);
+  }
+
+  const btn = document.getElementById('submit-zone-editor-btn');
+  btn.disabled = true;
+
+  try {
+    const res = await apiFetch('/admin/bolgeler', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showBoxError('zone-editor-error', data.message || 'Bölge kaydedilemedi.');
+      return;
+    }
+
+    $('#zoneEditorModal').modal('hide');
+    cancelZoneDrawing();
+    await Promise.all([loadGeofenceZones(), loadAdminPanel()]);
+  } catch {
+    showBoxError('zone-editor-error', 'Sunucuya bağlanılamadı.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 // ============================================================================
 // 5. Harita Tıklama: Geofence & En Yakın Müsait Araçlar
 // ============================================================================
 
 map.on('click', async (e) => {
+  if (isDrawingZone) {
+    zoneDrawPoints.push([Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))]);
+    renderZoneDrawPreview();
+    return;
+  }
+
   locationMarkerGroup.clearLayers();
 
   const { lat, lng: lon } = e.latlng;
   selectedDropoffCoords = { lat, lon };
+  for (const [id, marker] of vehicleMarkersById.entries()) {
+    const v = vehiclesById.get(id);
+    if (v) marker.setPopupContent(buildPopupHtml(v));
+  }
 
   L.marker([lat, lon], {
     icon: L.divIcon({
@@ -838,6 +1083,39 @@ async function confirmEndRental() {
   }
 }
 
+async function reserveVehicle(aracId) {
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+  try {
+    const res = await apiFetch(`/araclar/${aracId}/rezerve`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.message || 'Araç rezerve edilemedi.');
+      return;
+    }
+    await Promise.all([loadVehicleMarkers(), loadAdminPanel()]);
+  } catch {
+    alert('Sunucuya bağlanılamadı.');
+  }
+}
+
+async function cancelVehicleReservation(aracId) {
+  if (!currentUser) return;
+  try {
+    const res = await apiFetch(`/araclar/${aracId}/rezerve`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.message || 'Rezervasyon iptal edilemedi.');
+      return;
+    }
+    await Promise.all([loadVehicleMarkers(), loadAdminPanel()]);
+  } catch {
+    alert('Sunucuya bağlanılamadı.');
+  }
+}
+
 // ============================================================================
 // 7. Dashboard Verilerini Yükleme
 // ============================================================================
@@ -847,6 +1125,9 @@ function createStatusBadge(durum) {
   if (durum === 'bos') {
     span.className = 'dk-badge dk-badge--success';
     span.textContent = 'Müsait';
+  } else if (durum === 'rezerve') {
+    span.className = 'dk-badge dk-badge--warn';
+    span.textContent = 'Rezerve';
   } else if (durum === 'kiralandi') {
     span.className = 'dk-badge dk-badge--sky';
     span.textContent = 'Kirada';
@@ -1115,11 +1396,13 @@ async function loadAdminPanel() {
   if (!currentUser || currentUser.rol !== 'admin') return;
 
   try {
-    const [summaryRes, vehiclesRes, serviceRes, simRes] = await Promise.all([
+    const [summaryRes, vehiclesRes, serviceRes, simRes, zonesRes, analyticsRes] = await Promise.all([
       apiFetch('/admin/ozet'),
       apiFetch('/araclar/konum'),
       apiFetch('/admin/servis'),
       apiFetch('/admin/simulasyon'),
+      apiFetch('/admin/bolgeler'),
+      apiFetch('/admin/analitik'),
     ]);
 
     if (summaryRes.ok) {
@@ -1199,8 +1482,202 @@ async function loadAdminPanel() {
       cachedOpsEvents = Array.isArray(simData.events) ? simData.events : [];
       renderOpsEventFeed(cachedOpsEvents);
     }
+
+    if (zonesRes.ok) {
+      const zones = await zonesRes.json();
+      renderAdminZones(zones);
+    }
+
+    if (analyticsRes.ok) {
+      const analyticsData = await analyticsRes.json();
+      renderAnalyticsPanel(analyticsData);
+    }
   } catch (err) {
     console.error('Admin panel yüklenemedi:', err);
+  }
+}
+
+function renderAnalyticsPanel(data) {
+  const dailyEl = document.getElementById('analytics-daily-chart');
+  const topEl = document.getElementById('analytics-top-vehicles');
+
+  if (dailyEl) {
+    dailyEl.textContent = '';
+    const daily = Array.isArray(data.daily) ? data.daily : [];
+    if (daily.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'dk-empty';
+      empty.textContent = 'Henüz günlük kiralama verisi yok.';
+      dailyEl.appendChild(empty);
+    } else {
+      const maxRev = Math.max(1, ...daily.map((d) => Number(d.gelir) || 0));
+      daily.slice(-7).forEach((d) => {
+        const row = document.createElement('div');
+        row.className = 'dk-bar-row';
+        const pct = Math.max(6, Math.round(((Number(d.gelir) || 0) / maxRev) * 100));
+
+        const label = document.createElement('span');
+        label.className = 'mono text-muted';
+        label.textContent = d.gun.slice(5);
+
+        const track = document.createElement('div');
+        track.className = 'dk-bar-track';
+        const fill = document.createElement('div');
+        fill.className = 'dk-bar-fill';
+        fill.style.width = `${pct}%`;
+        track.appendChild(fill);
+
+        const val = document.createElement('span');
+        val.className = 'mono text-right font-weight-bold';
+        val.textContent = `${Number(d.gelir).toFixed(0)} TL`;
+
+        row.appendChild(label);
+        row.appendChild(track);
+        row.appendChild(val);
+        dailyEl.appendChild(row);
+      });
+    }
+  }
+
+  if (topEl) {
+    topEl.textContent = '';
+    const topVehicles = Array.isArray(data.topVehicles) ? data.topVehicles : [];
+    if (topVehicles.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'dk-empty';
+      empty.textContent = 'Araç kullanım verisi bulunamadı.';
+      topEl.appendChild(empty);
+    } else {
+      const maxRides = Math.max(1, ...topVehicles.map((v) => Number(v.surusSayisi) || 0));
+      topVehicles.forEach((v) => {
+        const row = document.createElement('div');
+        row.className = 'dk-bar-row';
+        const pct = Math.max(8, Math.round(((Number(v.surusSayisi) || 0) / maxRides) * 100));
+
+        const label = document.createElement('span');
+        label.className = 'text-truncate';
+        label.title = `${cleanModelName(v.model)} (#${v.aracId})`;
+        label.textContent = `#${v.aracId} ${cleanModelName(v.model)}`;
+
+        const track = document.createElement('div');
+        track.className = 'dk-bar-track';
+        const fill = document.createElement('div');
+        fill.className = 'dk-bar-fill dk-bar-fill--sky';
+        fill.style.width = `${pct}%`;
+        track.appendChild(fill);
+
+        const val = document.createElement('span');
+        val.className = 'mono text-right';
+        val.textContent = `${v.surusSayisi} sürüş`;
+
+        row.appendChild(label);
+        row.appendChild(track);
+        row.appendChild(val);
+        topEl.appendChild(row);
+      });
+    }
+  }
+}
+
+async function exportAnalyticsReport(format) {
+  try {
+    const res = await apiFetch(`/admin/analitik/rapor?format=${encodeURIComponent(format)}`);
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = format === 'json' ? 'drivekeep-rapor.json' : 'drivekeep-rapor.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error('Rapor dışa aktarılamadı:', err);
+  }
+}
+
+function renderAdminZones(zones) {
+  const countEl = document.getElementById('admin-zones-count');
+  if (countEl) countEl.textContent = zones.length;
+
+  const tbody = document.querySelector('#admin-zones-table tbody');
+  if (!tbody) return;
+  tbody.textContent = '';
+
+  zones.forEach((zone) => {
+    const row = tbody.insertRow();
+    const idCell = row.insertCell();
+    idCell.className = 'mono';
+    idCell.textContent = `#${zone.bolge_id}`;
+
+    row.insertCell().textContent = zone.bolge_adi;
+
+    const typeCell = row.insertCell();
+    const typeBadge = document.createElement('span');
+    typeBadge.className =
+      zone.bolge_tipi === 'yasak_park'
+        ? 'dk-badge dk-badge--danger'
+        : zone.bolge_tipi === 'dusuk_hiz'
+          ? 'dk-badge dk-badge--warn'
+          : 'dk-badge dk-badge--success';
+    typeBadge.textContent =
+      zone.bolge_tipi === 'yasak_park'
+        ? 'Yasak Park'
+        : zone.bolge_tipi === 'dusuk_hiz'
+          ? 'Düşük Hız'
+          : 'Hizmet Alanı';
+    typeCell.appendChild(typeBadge);
+
+    const speedCell = row.insertCell();
+    speedCell.className = 'mono';
+    speedCell.textContent = zone.max_hiz_kmh ? `${zone.max_hiz_kmh} km/s` : '—';
+
+    const statusCell = row.insertCell();
+    const stBadge = document.createElement('span');
+    stBadge.className = zone.aktif ? 'dk-badge dk-badge--success' : 'dk-badge dk-badge--muted';
+    stBadge.textContent = zone.aktif ? 'Aktif' : 'Pasif';
+    statusCell.appendChild(stBadge);
+
+    const actionCell = row.insertCell();
+    const actions = document.createElement('div');
+    actions.className = 'dk-action-row';
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'dk-btn dk-btn--ghost dk-btn--sm';
+    toggleBtn.textContent = zone.aktif ? 'Pasifleştir' : 'Aktifleştir';
+    toggleBtn.addEventListener('click', () => adminToggleZone(zone.bolge_id, !zone.aktif));
+    actions.appendChild(toggleBtn);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'dk-btn dk-btn--danger-soft dk-btn--sm';
+    delBtn.textContent = 'Sil';
+    delBtn.addEventListener('click', () => adminDeleteZone(zone.bolge_id));
+    actions.appendChild(delBtn);
+
+    actionCell.appendChild(actions);
+  });
+}
+
+async function adminToggleZone(bolgeId, aktif) {
+  const res = await apiFetch(`/admin/bolgeler/${bolgeId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ aktif }),
+  });
+  if (res.ok) {
+    await Promise.all([loadGeofenceZones(), loadAdminPanel()]);
+  }
+}
+
+async function adminDeleteZone(bolgeId) {
+  const res = await apiFetch(`/admin/bolgeler/${bolgeId}`, {
+    method: 'DELETE',
+  });
+  if (res.ok) {
+    await Promise.all([loadGeofenceZones(), loadAdminPanel()]);
   }
 }
 
@@ -1635,14 +2112,34 @@ function initEventListeners() {
     clearRouteBtn.addEventListener('click', clearVehicleRoute);
   }
 
-  // Leaflet popup "Kirala" delegation
+  // Leaflet popup "Kirala / Rezerve Et / Rezervi İptal Et" delegation
   document.addEventListener('click', (e) => {
-    const btn = e.target.closest('.rent-vehicle-btn');
-    if (btn) {
-      const aracId = btn.getAttribute('data-arac-id');
+    const rentBtn = e.target.closest('.rent-vehicle-btn');
+    if (rentBtn) {
+      const aracId = rentBtn.getAttribute('data-arac-id');
       if (aracId) {
         map.closePopup();
         openRentalModal(aracId);
+      }
+      return;
+    }
+
+    const reserveBtn = e.target.closest('.reserve-vehicle-btn');
+    if (reserveBtn) {
+      const aracId = reserveBtn.getAttribute('data-arac-id');
+      if (aracId) {
+        map.closePopup();
+        reserveVehicle(aracId);
+      }
+      return;
+    }
+
+    const cancelReserveBtn = e.target.closest('.cancel-reserve-btn');
+    if (cancelReserveBtn) {
+      const aracId = cancelReserveBtn.getAttribute('data-arac-id');
+      if (aracId) {
+        map.closePopup();
+        cancelVehicleReservation(aracId);
       }
     }
   });
@@ -1660,6 +2157,27 @@ function initEventListeners() {
       map.removeLayer(zoneLayer);
     }
   });
+
+  const heatmapSwitch = document.getElementById('toggle-heatmap-switch');
+  if (heatmapSwitch) {
+    heatmapSwitch.addEventListener('change', async (e) => {
+      if (e.target.checked) {
+        await loadHeatmap();
+        heatmapLayer.addTo(map);
+      } else {
+        map.removeLayer(heatmapLayer);
+      }
+    });
+  }
+
+  const exportCsvBtn = document.getElementById('export-csv-btn');
+  if (exportCsvBtn) {
+    exportCsvBtn.addEventListener('click', () => exportAnalyticsReport('csv'));
+  }
+  const exportJsonBtn = document.getElementById('export-json-btn');
+  if (exportJsonBtn) {
+    exportJsonBtn.addEventListener('click', () => exportAnalyticsReport('json'));
+  }
 
   // Sanal Cüzdan
   document.getElementById('open-wallet-btn').addEventListener('click', () => {
@@ -1699,7 +2217,7 @@ function initEventListeners() {
       document.querySelectorAll('.dk-admin-tab').forEach((t) =>
         t.classList.toggle('is-active', t === tab)
       );
-      ['fleet', 'service', 'ops'].forEach((name) => {
+      ['fleet', 'service', 'zones', 'ops', 'analytics'].forEach((name) => {
         const panel = document.getElementById(`admin-tab-${name}`);
         if (panel) panel.classList.toggle('d-none', name !== target);
       });
@@ -1710,6 +2228,19 @@ function initEventListeners() {
     openServiceTicketModal()
   );
   document.getElementById('submit-service-ticket-btn').addEventListener('click', submitServiceTicket);
+
+  const startZoneDrawBtn = document.getElementById('start-zone-draw-btn');
+  if (startZoneDrawBtn) startZoneDrawBtn.addEventListener('click', startZoneDrawing);
+  const adminDrawShortcut = document.getElementById('admin-draw-zone-shortcut');
+  if (adminDrawShortcut) adminDrawShortcut.addEventListener('click', startZoneDrawing);
+  const undoZoneBtn = document.getElementById('zone-draw-undo-btn');
+  if (undoZoneBtn) undoZoneBtn.addEventListener('click', undoZoneDrawPoint);
+  const finishZoneBtn = document.getElementById('zone-draw-finish-btn');
+  if (finishZoneBtn) finishZoneBtn.addEventListener('click', openZoneEditorModal);
+  const cancelZoneBtn = document.getElementById('zone-draw-cancel-btn');
+  if (cancelZoneBtn) cancelZoneBtn.addEventListener('click', cancelZoneDrawing);
+  const submitZoneBtn = document.getElementById('submit-zone-editor-btn');
+  if (submitZoneBtn) submitZoneBtn.addEventListener('click', submitZoneEditor);
 
   const demoToggle = document.getElementById('demo-traffic-toggle');
   if (demoToggle) {
@@ -1765,6 +2296,11 @@ function initRealtimeStream() {
     } catch (err) {
       console.error('SSE simulation:status parse hatası:', err);
     }
+  });
+
+  source.addEventListener('zones:updated', () => {
+    loadGeofenceZones();
+    loadAdminPanel();
   });
 
   const handleFleetRefresh = () => {
