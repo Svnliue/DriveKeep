@@ -1,0 +1,254 @@
+/* global $ */
+import { AMASYA_LAT, AMASYA_LON, state, clearBoxError } from './modules/state.js';
+import {
+  initDarkMode,
+  openAuthModal,
+  setAuthModalMode,
+  restoreSession,
+  submitAuthForm,
+  logoutUser,
+} from './modules/auth.js';
+import {
+  map,
+  zoneLayer,
+  heatmapLayer,
+  loadGeofenceZones,
+  loadHeatmap,
+  loadVehicleMarkers,
+  upsertVehicleMarker,
+  applyVehicleFilter,
+  clearVehicleRoute,
+  startZoneDrawing,
+  cancelZoneDrawing,
+  undoZoneDrawPoint,
+  openZoneEditorModal,
+  submitZoneEditor,
+  initMapClickHandler,
+} from './modules/map.js';
+import {
+  openRentalModal,
+  confirmRentalModal,
+  confirmEndRental,
+  reserveVehicle,
+  cancelVehicleReservation,
+  loadDashboardData,
+} from './modules/rentals.js';
+import { loadWalletData, topUpWallet } from './modules/wallet.js';
+import {
+  setAdminRefreshHook,
+  loadAdminPanel,
+  exportAnalyticsReport,
+  renderSimulationStatus,
+  prependOpsEvent,
+  toggleDemoTraffic,
+  openServiceTicketModal,
+  submitServiceTicket,
+  submitAddVehicle,
+} from './modules/admin.js';
+import { initRealtimeStream } from './modules/sse.js';
+
+async function refreshAll() {
+  await Promise.all([
+    loadVehicleMarkers(),
+    loadDashboardData(),
+    loadWalletData(),
+    loadAdminPanel(),
+  ]);
+}
+
+function initEventListeners() {
+  // Kimlik Doğrulama
+  document.getElementById('open-login-btn').addEventListener('click', () => openAuthModal('login'));
+  document.getElementById('open-register-btn').addEventListener('click', () => openAuthModal('register'));
+  document.getElementById('tab-login-btn').addEventListener('click', () => setAuthModalMode('login'));
+  document.getElementById('tab-register-btn').addEventListener('click', () => setAuthModalMode('register'));
+  document.getElementById('auth-submit-btn').addEventListener('click', () => submitAuthForm(refreshAll));
+  document.getElementById('logout-btn').addEventListener('click', () => logoutUser(loadDashboardData));
+
+  document.getElementById('fill-demo-user').addEventListener('click', () => {
+    document.getElementById('login-email').value = 'ayse.yilmaz@example.com';
+    document.getElementById('login-password').value = 'Demo123!';
+  });
+
+  document.getElementById('fill-demo-admin').addEventListener('click', () => {
+    document.getElementById('login-email').value = 'admin@drivekeep.local';
+    document.getElementById('login-password').value = 'Admin123!';
+  });
+
+  document.getElementById('register-phone').addEventListener('input', (e) => {
+    let digits = e.target.value.replace(/\D/g, '');
+    if (digits.length > 0 && digits[0] !== '0') digits = `0${digits}`;
+    digits = digits.substring(0, 11);
+
+    let formatted = '';
+    if (digits.length > 0) formatted += `(${digits.substring(0, 4)}`;
+    if (digits.length >= 5) formatted += `) ${digits.substring(4, 7)}`;
+    if (digits.length >= 8) formatted += `-${digits.substring(7, 9)}`;
+    if (digits.length >= 10) formatted += `-${digits.substring(9, 11)}`;
+    e.target.value = formatted;
+  });
+
+  // Harita Kontrolleri
+  document.querySelectorAll('.dk-filter-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      applyVehicleFilter(chip.getAttribute('data-filter') || 'all');
+    });
+  });
+
+  document.getElementById('recenter-map-btn').addEventListener('click', () => {
+    map.flyTo([AMASYA_LAT, AMASYA_LON], 14, { duration: 0.6 });
+  });
+
+  const clearRouteBtn = document.getElementById('clear-route-btn');
+  if (clearRouteBtn) clearRouteBtn.addEventListener('click', clearVehicleRoute);
+
+  // Leaflet Popup Butonları (Kirala / Rezerve Et / İptal)
+  document.addEventListener('click', (e) => {
+    const rentBtn = e.target.closest('.rent-vehicle-btn');
+    if (rentBtn) {
+      const aracId = rentBtn.getAttribute('data-arac-id');
+      if (aracId) {
+        map.closePopup();
+        openRentalModal(aracId);
+      }
+      return;
+    }
+
+    const reserveBtn = e.target.closest('.reserve-vehicle-btn');
+    if (reserveBtn) {
+      const aracId = reserveBtn.getAttribute('data-arac-id');
+      if (aracId) {
+        map.closePopup();
+        reserveVehicle(aracId, refreshAll);
+      }
+      return;
+    }
+
+    const cancelReserveBtn = e.target.closest('.cancel-reserve-btn');
+    if (cancelReserveBtn) {
+      const aracId = cancelReserveBtn.getAttribute('data-arac-id');
+      if (aracId) {
+        map.closePopup();
+        cancelVehicleReservation(aracId, refreshAll);
+      }
+    }
+  });
+
+  document.getElementById('confirm-rental-btn').addEventListener('click', () => confirmRentalModal(refreshAll));
+  document.getElementById('confirm-end-rental-btn').addEventListener('click', () => confirmEndRental(refreshAll));
+  document.getElementById('close-end-rental-btn').addEventListener('click', () => {
+    $('#endRentalSuccessModal').modal('hide');
+  });
+
+  document.getElementById('toggle-zones-switch').addEventListener('change', (e) => {
+    if (e.target.checked) {
+      zoneLayer.addTo(map);
+    } else {
+      map.removeLayer(zoneLayer);
+    }
+  });
+
+  const heatmapSwitch = document.getElementById('toggle-heatmap-switch');
+  if (heatmapSwitch) {
+    heatmapSwitch.addEventListener('change', async (e) => {
+      if (e.target.checked) {
+        await loadHeatmap();
+        heatmapLayer.addTo(map);
+      } else {
+        map.removeLayer(heatmapLayer);
+      }
+    });
+  }
+
+  // Sanal Cüzdan
+  document.getElementById('open-wallet-btn').addEventListener('click', () => {
+    loadWalletData();
+    $('#walletModal').modal('show');
+  });
+
+  document.querySelectorAll('.wallet-quick-topup').forEach((btn) => {
+    btn.addEventListener('click', () => topUpWallet(Number(btn.getAttribute('data-amount'))));
+  });
+
+  document.getElementById('wallet-topup-btn').addEventListener('click', () => {
+    topUpWallet(Number(document.getElementById('wallet-custom-amount').value));
+  });
+
+  // Admin Filo, Servis, Bölge Çizim, Analitik & Demo Trafik
+  document.getElementById('open-add-vehicle-btn').addEventListener('click', () => {
+    clearBoxError('add-vehicle-error');
+    document.getElementById('new-vehicle-model').value = '';
+    if (state.selectedDropoffCoords) {
+      document.getElementById('new-vehicle-lat').value = state.selectedDropoffCoords.lat.toFixed(5);
+      document.getElementById('new-vehicle-lon').value = state.selectedDropoffCoords.lon.toFixed(5);
+    }
+    $('#addVehicleModal').modal('show');
+  });
+
+  document.getElementById('submit-add-vehicle-btn').addEventListener('click', submitAddVehicle);
+
+  document.querySelectorAll('.dk-admin-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.getAttribute('data-admin-tab');
+      document.querySelectorAll('.dk-admin-tab').forEach((t) =>
+        t.classList.toggle('is-active', t === tab)
+      );
+      ['fleet', 'service', 'zones', 'ops', 'analytics'].forEach((name) => {
+        const panel = document.getElementById(`admin-tab-${name}`);
+        if (panel) panel.classList.toggle('d-none', name !== target);
+      });
+    });
+  });
+
+  document.getElementById('open-service-ticket-btn').addEventListener('click', () =>
+    openServiceTicketModal()
+  );
+  document.getElementById('submit-service-ticket-btn').addEventListener('click', submitServiceTicket);
+
+  const startZoneDrawBtn = document.getElementById('start-zone-draw-btn');
+  if (startZoneDrawBtn) startZoneDrawBtn.addEventListener('click', startZoneDrawing);
+  const adminDrawShortcut = document.getElementById('admin-draw-zone-shortcut');
+  if (adminDrawShortcut) adminDrawShortcut.addEventListener('click', startZoneDrawing);
+  const undoZoneBtn = document.getElementById('zone-draw-undo-btn');
+  if (undoZoneBtn) undoZoneBtn.addEventListener('click', undoZoneDrawPoint);
+  const finishZoneBtn = document.getElementById('zone-draw-finish-btn');
+  if (finishZoneBtn) finishZoneBtn.addEventListener('click', openZoneEditorModal);
+  const cancelZoneBtn = document.getElementById('zone-draw-cancel-btn');
+  if (cancelZoneBtn) cancelZoneBtn.addEventListener('click', cancelZoneDrawing);
+  const submitZoneBtn = document.getElementById('submit-zone-editor-btn');
+  if (submitZoneBtn) submitZoneBtn.addEventListener('click', () => submitZoneEditor(loadAdminPanel));
+
+  const exportCsvBtn = document.getElementById('export-csv-btn');
+  if (exportCsvBtn) exportCsvBtn.addEventListener('click', () => exportAnalyticsReport('csv'));
+  const exportJsonBtn = document.getElementById('export-json-btn');
+  if (exportJsonBtn) exportJsonBtn.addEventListener('click', () => exportAnalyticsReport('json'));
+
+  const demoToggle = document.getElementById('demo-traffic-toggle');
+  if (demoToggle) {
+    demoToggle.addEventListener('change', (e) => toggleDemoTraffic(e.target.checked));
+  }
+}
+
+async function bootstrap() {
+  setAdminRefreshHook(refreshAll);
+  initDarkMode();
+  initMapClickHandler();
+  initEventListeners();
+  await restoreSession();
+  await Promise.all([loadGeofenceZones(), refreshAll()]);
+
+  initRealtimeStream({
+    onVehicleUpdated: upsertVehicleMarker,
+    onOpsEvent: prependOpsEvent,
+    onSimulationStatus: (status) => renderSimulationStatus(Boolean(status.active), status.intervalMs),
+    onZonesUpdated: () => {
+      loadGeofenceZones();
+      loadAdminPanel();
+    },
+    onFleetRefresh: refreshAll,
+  });
+
+  setInterval(loadDashboardData, 30000);
+}
+
+bootstrap();

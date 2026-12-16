@@ -19,5 +19,30 @@ services:
       timeout: 5s
       retries: 10
 
+  # Optional full-stack containerized API: start via `docker compose --profile full up -d --build`
+  api:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: drivekeep-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: ${PORT:-3000}
+      NODE_ENV: production
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-drivekeep_db}
+      DB_USER: ${DB_USER:-drivekeep_app}
+      DB_PASSWORD: ${DB_PASSWORD:-change_me}
+      DB_SSL: "false"
+      JWT_SECRET: ${JWT_SECRET:-drivekeep-docker-default-secret-please-change-me}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    ports:
+      - "${PORT:-3000}:3000"
+
 volumes:
   drivekeep_pgdata:
