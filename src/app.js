@@ -114,9 +114,9 @@ function createApp({
     }
   });
 
-  // OpenAPI 3.0 specification & interactive Swagger UI
+  // OpenAPI 3.0 specification (Admin-only) & interactive Swagger UI shell
   const openApiSpec = buildOpenApiSpec();
-  app.get('/api/openapi.json', (req, res) => {
+  app.get('/api/openapi.json', auth.authenticate, auth.requireRole('admin'), (req, res) => {
     res.json(openApiSpec);
   });
   app.get('/api/docs', (req, res) => {
