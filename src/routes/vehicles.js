@@ -123,6 +123,27 @@ function createVehiclesRouter(
     res.json(rows);
   });
 
+  // GET /api/araclar/isi-haritasi - Aggregated GPS density points for map demand heatmap
+  router.get('/isi-haritasi', async (req, res) => {
+    const { rows } = await db.query(`
+      SELECT
+        ROUND(public.ST_Y(geometri)::NUMERIC, 4)::DOUBLE PRECISION AS lat,
+        ROUND(public.ST_X(geometri)::NUMERIC, 4)::DOUBLE PRECISION AS lon,
+        COUNT(*)::INTEGER AS weight
+      FROM public.konumtakip
+      GROUP BY 1, 2
+      ORDER BY weight DESC
+      LIMIT 80
+    `);
+    res.json(
+      rows.map((r) => ({
+        lat: Number(r.lat),
+        lon: Number(r.lon),
+        weight: Number(r.weight),
+      }))
+    );
+  });
+
   // GET /api/araclar/:id/rota?limit=50 - Chronological GPS track for map polyline
   router.get('/:id/rota', async (req, res) => {
     const aracId = parsePositiveInt(req.params.id);

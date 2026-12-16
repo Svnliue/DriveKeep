@@ -288,9 +288,44 @@ L.control
   .addTo(map);
 
 const zoneLayer = L.layerGroup().addTo(map);
+const heatmapLayer = L.layerGroup();
 const routeLayer = L.layerGroup().addTo(map);
 const markerLayer = L.layerGroup().addTo(map);
 const locationMarkerGroup = L.layerGroup().addTo(map);
+
+async function loadHeatmap() {
+  heatmapLayer.clearLayers();
+  try {
+    const res = await apiFetch('/araclar/isi-haritasi');
+    if (!res.ok) return;
+    const points = await res.json();
+    if (!Array.isArray(points) || points.length === 0) return;
+
+    const maxWeight = Math.max(1, ...points.map((p) => Number(p.weight) || 1));
+    points.forEach((pt) => {
+      const intensity = Math.min(1, (Number(pt.weight) || 1) / maxWeight);
+      const color = intensity > 0.65 ? '#e11d48' : intensity > 0.35 ? '#f59e0b' : '#10b981';
+
+      L.circle([pt.lat, pt.lon], {
+        radius: 55 + intensity * 65,
+        stroke: false,
+        fillColor: color,
+        fillOpacity: 0.14 + intensity * 0.18,
+        interactive: false,
+      }).addTo(heatmapLayer);
+
+      L.circle([pt.lat, pt.lon], {
+        radius: 22 + intensity * 24,
+        stroke: false,
+        fillColor: color,
+        fillOpacity: 0.24 + intensity * 0.22,
+        interactive: false,
+      }).addTo(heatmapLayer);
+    });
+  } catch (err) {
+    console.error('Isı haritası yüklenemedi:', err);
+  }
+}
 
 function getZoneStyle(zoneType) {
   if (zoneType === 'hizmet_alani') {
@@ -1361,12 +1396,13 @@ async function loadAdminPanel() {
   if (!currentUser || currentUser.rol !== 'admin') return;
 
   try {
-    const [summaryRes, vehiclesRes, serviceRes, simRes, zonesRes] = await Promise.all([
+    const [summaryRes, vehiclesRes, serviceRes, simRes, zonesRes, analyticsRes] = await Promise.all([
       apiFetch('/admin/ozet'),
       apiFetch('/araclar/konum'),
       apiFetch('/admin/servis'),
       apiFetch('/admin/simulasyon'),
       apiFetch('/admin/bolgeler'),
+      apiFetch('/admin/analitik'),
     ]);
 
     if (summaryRes.ok) {
@@ -1451,8 +1487,113 @@ async function loadAdminPanel() {
       const zones = await zonesRes.json();
       renderAdminZones(zones);
     }
+
+    if (analyticsRes.ok) {
+      const analyticsData = await analyticsRes.json();
+      renderAnalyticsPanel(analyticsData);
+    }
   } catch (err) {
     console.error('Admin panel yüklenemedi:', err);
+  }
+}
+
+function renderAnalyticsPanel(data) {
+  const dailyEl = document.getElementById('analytics-daily-chart');
+  const topEl = document.getElementById('analytics-top-vehicles');
+
+  if (dailyEl) {
+    dailyEl.textContent = '';
+    const daily = Array.isArray(data.daily) ? data.daily : [];
+    if (daily.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'dk-empty';
+      empty.textContent = 'Henüz günlük kiralama verisi yok.';
+      dailyEl.appendChild(empty);
+    } else {
+      const maxRev = Math.max(1, ...daily.map((d) => Number(d.gelir) || 0));
+      daily.slice(-7).forEach((d) => {
+        const row = document.createElement('div');
+        row.className = 'dk-bar-row';
+        const pct = Math.max(6, Math.round(((Number(d.gelir) || 0) / maxRev) * 100));
+
+        const label = document.createElement('span');
+        label.className = 'mono text-muted';
+        label.textContent = d.gun.slice(5);
+
+        const track = document.createElement('div');
+        track.className = 'dk-bar-track';
+        const fill = document.createElement('div');
+        fill.className = 'dk-bar-fill';
+        fill.style.width = `${pct}%`;
+        track.appendChild(fill);
+
+        const val = document.createElement('span');
+        val.className = 'mono text-right font-weight-bold';
+        val.textContent = `${Number(d.gelir).toFixed(0)} TL`;
+
+        row.appendChild(label);
+        row.appendChild(track);
+        row.appendChild(val);
+        dailyEl.appendChild(row);
+      });
+    }
+  }
+
+  if (topEl) {
+    topEl.textContent = '';
+    const topVehicles = Array.isArray(data.topVehicles) ? data.topVehicles : [];
+    if (topVehicles.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'dk-empty';
+      empty.textContent = 'Araç kullanım verisi bulunamadı.';
+      topEl.appendChild(empty);
+    } else {
+      const maxRides = Math.max(1, ...topVehicles.map((v) => Number(v.surusSayisi) || 0));
+      topVehicles.forEach((v) => {
+        const row = document.createElement('div');
+        row.className = 'dk-bar-row';
+        const pct = Math.max(8, Math.round(((Number(v.surusSayisi) || 0) / maxRides) * 100));
+
+        const label = document.createElement('span');
+        label.className = 'text-truncate';
+        label.title = `${cleanModelName(v.model)} (#${v.aracId})`;
+        label.textContent = `#${v.aracId} ${cleanModelName(v.model)}`;
+
+        const track = document.createElement('div');
+        track.className = 'dk-bar-track';
+        const fill = document.createElement('div');
+        fill.className = 'dk-bar-fill dk-bar-fill--sky';
+        fill.style.width = `${pct}%`;
+        track.appendChild(fill);
+
+        const val = document.createElement('span');
+        val.className = 'mono text-right';
+        val.textContent = `${v.surusSayisi} sürüş`;
+
+        row.appendChild(label);
+        row.appendChild(track);
+        row.appendChild(val);
+        topEl.appendChild(row);
+      });
+    }
+  }
+}
+
+async function exportAnalyticsReport(format) {
+  try {
+    const res = await apiFetch(`/admin/analitik/rapor?format=${encodeURIComponent(format)}`);
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = format === 'json' ? 'drivekeep-rapor.json' : 'drivekeep-rapor.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error('Rapor dışa aktarılamadı:', err);
   }
 }
 
@@ -2016,6 +2157,27 @@ function initEventListeners() {
       map.removeLayer(zoneLayer);
     }
   });
+
+  const heatmapSwitch = document.getElementById('toggle-heatmap-switch');
+  if (heatmapSwitch) {
+    heatmapSwitch.addEventListener('change', async (e) => {
+      if (e.target.checked) {
+        await loadHeatmap();
+        heatmapLayer.addTo(map);
+      } else {
+        map.removeLayer(heatmapLayer);
+      }
+    });
+  }
+
+  const exportCsvBtn = document.getElementById('export-csv-btn');
+  if (exportCsvBtn) {
+    exportCsvBtn.addEventListener('click', () => exportAnalyticsReport('csv'));
+  }
+  const exportJsonBtn = document.getElementById('export-json-btn');
+  if (exportJsonBtn) {
+    exportJsonBtn.addEventListener('click', () => exportAnalyticsReport('json'));
+  }
 
   // Sanal Cüzdan
   document.getElementById('open-wallet-btn').addEventListener('click', () => {

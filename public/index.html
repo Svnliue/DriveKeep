@@ -125,6 +125,10 @@
               <input type="checkbox" id="toggle-zones-switch" checked>
               <span>Bölgeler</span>
             </label>
+            <label class="dk-switch" for="toggle-heatmap-switch">
+              <input type="checkbox" id="toggle-heatmap-switch">
+              <span>Isı Haritası</span>
+            </label>
           </div>
         </section>
 
@@ -215,6 +219,9 @@
             </button>
             <button type="button" class="dk-admin-tab" data-admin-tab="ops">
               Canlı Akış &amp; Demo <span class="dk-count-pill ml-1" id="ops-events-count">0</span>
+            </button>
+            <button type="button" class="dk-admin-tab" data-admin-tab="analytics">
+              Analitik &amp; Rapor
             </button>
           </div>
         </div>
@@ -342,6 +349,34 @@
         <div class="small font-weight-bold text-muted text-uppercase mb-2">Canlı Operasyon Akışı (SSE)</div>
         <div id="ops-event-feed" class="dk-ops-feed">
           <div class="dk-empty">Henüz canlı operasyon olayı kaydedilmedi.</div>
+        </div>
+      </div>
+
+      <!-- Sekme 5: Analitik & Dışa Aktarma -->
+      <div id="admin-tab-analytics" class="d-none">
+        <div class="d-flex align-items-center justify-content-between flex-wrap mb-3" style="gap: 8px;">
+          <div class="small text-muted">
+            PostGIS kiralama &amp; telemetri kayıtlarından üretilen gelir, kullanım ve yoğunluk analizi.
+          </div>
+          <div class="dk-action-row">
+            <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm" id="export-csv-btn">
+              <i class="fas fa-file-csv" aria-hidden="true"></i> CSV İndir
+            </button>
+            <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm" id="export-json-btn">
+              <i class="fas fa-file-code" aria-hidden="true"></i> JSON İndir
+            </button>
+          </div>
+        </div>
+
+        <div class="dk-analytics-grid mb-4">
+          <div class="dk-chart-card">
+            <div class="dk-chart-title">Günlük Gelir Dağılımı</div>
+            <div id="analytics-daily-chart" class="dk-bar-list"></div>
+          </div>
+          <div class="dk-chart-card">
+            <div class="dk-chart-title">En Çok Kullanılan Araçlar</div>
+            <div id="analytics-top-vehicles" class="dk-bar-list"></div>
+          </div>
         </div>
       </div>
     </section>

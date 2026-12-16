@@ -19,6 +19,7 @@ const createWalletRouter = require('./routes/wallet');
 const createAdminRouter = require('./routes/admin');
 const createServiceRouter = require('./routes/service');
 const createAdminZonesRouter = require('./routes/adminZones');
+const createAnalyticsRouter = require('./routes/analytics');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 function buildCorsOptions(env = process.env) {
@@ -165,6 +166,13 @@ function createApp({
       requireRole: auth.requireRole,
       realtimeHub,
       opsEventLog: resolvedOpsLog,
+    })
+  );
+  app.use(
+    '/api/admin/analitik',
+    createAnalyticsRouter(db, {
+      authenticate: auth.authenticate,
+      requireRole: auth.requireRole,
     })
   );
   app.use(

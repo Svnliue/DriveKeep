@@ -1295,6 +1295,65 @@ body.dark-mode .leaflet-tile-pane {
   color: var(--brand);
 }
 
+.dk-analytics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.dk-chart-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.dk-chart-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 12px;
+}
+
+.dk-bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dk-bar-row {
+  display: grid;
+  grid-template-columns: 82px 1fr 78px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.76rem;
+}
+
+.dk-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.dk-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand);
+}
+
+.dk-bar-fill--sky {
+  background: #0284c7;
+}
+
+@media (max-width: 960px) {
+  .dk-analytics-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ============================================================================
    Modals (Clean Surface Overrides over Bootstrap Modal)
    ============================================================================ */
