@@ -1,5 +1,6 @@
 const { advanceAlongRoad } = require('./amasyaRoadGraph');
 const { createAlertAutomation } = require('./alertAutomation');
+const { formatPriceTL } = require('../utils/validation');
 
 const BATTERY_DRAIN_BY_MODE = {
   Eko: 0.4,
@@ -58,12 +59,106 @@ function createTelemetrySimulator({
   alertAutomation = null,
   intervalMs = 5000,
   randomFn = Math.random,
+  enforceBalanceCutoff = true,
 }) {
   let timer = null;
   let running = false;
   const vehicleRouteStates = new Map();
   const resolvedAutomation =
     alertAutomation || createAlertAutomation({ db, realtimeHub, opsEventLog });
+
+  async function autoEndRentalForExhaustedBalance(vehicle) {
+    const kiralamaId = Number(vehicle.kiralama_id);
+    const aracId = Number(vehicle.arac_id);
+    const kullaniciId = Number(vehicle.kullanici_id);
+    const client =
+      typeof db.getClient === 'function'
+        ? await db.getClient()
+        : { query: db.query.bind(db), release() {} };
+
+    let chargedAmount;
+
+    try {
+      await client.query('BEGIN');
+
+      const userRes = await client.query(
+        'SELECT bakiye FROM public.kullanici WHERE kullanici_id = $1 FOR UPDATE',
+        [kullaniciId]
+      );
+      const liveBalance =
+        userRes.rows && userRes.rows.length > 0
+          ? Math.max(0, Number(userRes.rows[0].bakiye))
+          : Math.max(0, Number(vehicle.bakiye || 0));
+
+      const estimatedFee = Math.max(0, Number(vehicle.tahmini_ucret || 0));
+      chargedAmount = Number(Math.min(estimatedFee, liveBalance).toFixed(2));
+
+      const endedRes = await client.query(
+        `UPDATE public.kiralama
+         SET bitis_zamani = CURRENT_TIMESTAMP,
+             toplam_ucret = $2
+         WHERE kiralama_id = $1 AND bitis_zamani IS NULL
+         RETURNING kiralama_id, arac_id, kullanici_id, toplam_ucret`,
+        [kiralamaId, chargedAmount]
+      );
+
+      if (endedRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+
+      if (chargedAmount > 0) {
+        await client.query(
+          `UPDATE public.kullanici
+           SET bakiye = GREATEST(0, bakiye - $1)
+           WHERE kullanici_id = $2`,
+          [chargedAmount, kullaniciId]
+        );
+
+        await client.query(
+          `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
+           VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
+          [
+            kullaniciId,
+            kiralamaId,
+            chargedAmount,
+            `Kiralama #${kiralamaId} (bakiye limiti ile otomatik sonlandırıldı)`,
+          ]
+        );
+      }
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    vehicleRouteStates.delete(aracId);
+
+    if (realtimeHub) {
+      realtimeHub.broadcast('rental:ended', {
+        kiralamaId,
+        aracId,
+        kullaniciId,
+        reason: 'balance_exhausted',
+        toplamUcret: formatPriceTL(chargedAmount),
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    if (opsEventLog) {
+      opsEventLog.record(
+        'rental:auto_ended_balance',
+        'warning',
+        `Bakiye Limiti: ${vehicle.ad_soyad || `Kullanıcı #${kullaniciId}`} (Kiralama #${kiralamaId}, ${vehicle.model} #${aracId}) bakiyesi tükendiği için sürüş otomatik sonlandırıldı (${formatPriceTL(chargedAmount)}).`,
+        { kiralamaId, aracId, kullaniciId, chargedAmount }
+      );
+    }
+
+    return true;
+  }
 
   async function tick() {
     if (running) return [];
@@ -78,12 +173,24 @@ function createTelemetrySimulator({
           A.batarya_seviyesi,
           AT.tur_adi,
           K.kiralama_id,
+          K.kullanici_id,
           K.surus_modu,
+          U.ad_soyad,
+          U.bakiye,
+          ROUND(
+            FM.acilis_ucreti + (
+              GREATEST(1, CEIL(GREATEST(0, EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - K.baslangic_zamani))) / 60.0))
+              * FM.dakika_ucreti
+            ),
+            2
+          ) AS tahmini_ucret,
           public.ST_Y(KT.geometri) AS enlem,
           public.ST_X(KT.geometri) AS boylam
         FROM public.kiralama K
         JOIN public.arac A ON K.arac_id = A.arac_id
         JOIN public.aracturu AT ON A.tur_id = AT.tur_id
+        JOIN public.fiyatlandirmamodelleri FM ON A.fiyat_model_id = FM.model_id
+        JOIN public.kullanici U ON K.kullanici_id = U.kullanici_id
         INNER JOIN LATERAL (
           SELECT geometri
           FROM public.konumtakip
@@ -98,6 +205,20 @@ function createTelemetrySimulator({
 
       for (const vehicle of rows) {
         const aracId = Number(vehicle.arac_id);
+
+        // Prepaid balance auto-cutoff: automatically end active ride once estimated fare reaches wallet balance
+        if (
+          enforceBalanceCutoff &&
+          vehicle.bakiye !== undefined &&
+          vehicle.bakiye !== null &&
+          vehicle.tahmini_ucret !== undefined &&
+          vehicle.tahmini_ucret !== null &&
+          Number(vehicle.tahmini_ucret) >= Number(vehicle.bakiye)
+        ) {
+          await autoEndRentalForExhaustedBalance(vehicle);
+          continue;
+        }
+
         const prevBattery =
           vehicle.batarya_seviyesi !== null && vehicle.batarya_seviyesi !== undefined
             ? Number(vehicle.batarya_seviyesi)

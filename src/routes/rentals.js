@@ -245,27 +245,56 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
           : 0;
 
       if (feeNumeric > 0 && rentalData.kullanici_id) {
+        const balanceRes = await client.query(
+          'SELECT bakiye FROM public.kullanici WHERE kullanici_id = $1 FOR UPDATE',
+          [Number(rentalData.kullanici_id)]
+        );
+        const currentBalance =
+          balanceRes.rows &&
+          balanceRes.rows.length > 0 &&
+          balanceRes.rows[0].bakiye !== undefined &&
+          balanceRes.rows[0].bakiye !== null
+            ? Math.max(0, Number(balanceRes.rows[0].bakiye))
+            : null;
+
+        const chargedFee =
+          currentBalance !== null
+            ? Number(Math.min(feeNumeric, currentBalance).toFixed(2))
+            : feeNumeric;
+
+        if (currentBalance !== null && chargedFee < feeNumeric) {
+          await client.query(
+            'UPDATE public.kiralama SET toplam_ucret = $1 WHERE kiralama_id = $2',
+            [chargedFee, Number(rentalData.kiralama_id)]
+          );
+          rentalData.toplam_ucret = chargedFee;
+        }
+
         const walletRes = await client.query(
           `UPDATE public.kullanici
            SET bakiye = GREATEST(0, bakiye - $1)
            WHERE kullanici_id = $2
            RETURNING bakiye`,
-          [feeNumeric, Number(rentalData.kullanici_id)]
+          [chargedFee, Number(rentalData.kullanici_id)]
         );
         if (walletRes.rows && walletRes.rows.length > 0) {
           kalanBakiye = Number(walletRes.rows[0].bakiye);
         }
 
-        await client.query(
-          `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
-           VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
-          [
-            Number(rentalData.kullanici_id),
-            Number(rentalData.kiralama_id),
-            feeNumeric,
-            `Kiralama #${rentalData.kiralama_id} sürüş ücreti`,
-          ]
-        );
+        if (chargedFee > 0) {
+          await client.query(
+            `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
+             VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
+            [
+              Number(rentalData.kullanici_id),
+              Number(rentalData.kiralama_id),
+              chargedFee,
+              currentBalance !== null && chargedFee < feeNumeric
+                ? `Kiralama #${rentalData.kiralama_id} (bakiye limiti tahsilatı)`
+                : `Kiralama #${rentalData.kiralama_id} sürüş ücreti`,
+            ]
+          );
+        }
       }
 
       await client.query('COMMIT');
