@@ -20,6 +20,9 @@ const simulator = createTelemetrySimulator({
 
 const server = app.listen(port, () => {
   console.log(`DriveKeep API sunucusu http://localhost:${port} adresinde çalışıyor.`);
+  if (app.locals.opsEventLog && typeof app.locals.opsEventLog.hydrate === 'function') {
+    app.locals.opsEventLog.hydrate().catch(() => {});
+  }
   if (simulatorEnabled) {
     simulator.start();
     console.log(`Canlı GPS & batarya simülatörü aktif (${simulatorIntervalMs} ms).`);

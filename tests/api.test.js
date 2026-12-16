@@ -295,10 +295,10 @@ describe('Rentals endpoints', () => {
     });
   });
 
-  it('POST /api/kiralamalar/bitir ends active rental and rejects already ended rental with 409', async () => {
+  it('POST /api/kiralamalar/bitir ends active rental atomically and rejects already ended rental with 409', async () => {
     let ended = false;
     const db = createMockDb({
-      query: async (sql) => {
+      clientQuery: async (sql) => {
         if (sql.includes('SELECT kiralama_id, arac_id, kullanici_id, bitis_zamani')) {
           return {
             rows: [
@@ -344,6 +344,9 @@ describe('Rentals endpoints', () => {
       const body = await first.json();
       assert.equal(body.sureDakika, 15);
       assert.equal(body.toplamUcret, '140.00 TL');
+      assert.ok(db.clientQueries.some((q) => q.sql === 'BEGIN'));
+      assert.ok(db.clientQueries.some((q) => q.sql === 'COMMIT'));
+      assert.equal(db.mockClient.released, true);
 
       const second = await fetch(`${baseUrl}/api/kiralamalar/bitir`, {
         method: 'POST',
@@ -354,6 +357,7 @@ describe('Rentals endpoints', () => {
         body: JSON.stringify({ kiralamaId: 5, aracId: 2 }),
       });
       assert.equal(second.status, 409);
+      assert.ok(db.clientQueries.some((q) => q.sql === 'ROLLBACK'));
     });
   });
 

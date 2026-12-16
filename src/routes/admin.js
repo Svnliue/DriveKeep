@@ -260,6 +260,19 @@ function createAdminRouter(
     });
   });
 
+  // GET /api/admin/audit - Persistent operational audit log (supports ?limit=&level=)
+  router.get('/audit', async (req, res) => {
+    const limit = req.query.limit !== undefined ? parsePositiveInt(req.query.limit) : 50;
+    if (!limit || limit > 200) {
+      throw new HttpError(400, 'limit parametresi 1 ile 200 arasında olmalıdır.');
+    }
+    const level = typeof req.query.level === 'string' ? req.query.level.trim() : null;
+    const events = opsEventLog
+      ? await opsEventLog.listPersistent({ limit, level })
+      : [];
+    res.json({ count: events.length, events });
+  });
+
   return router;
 }
 

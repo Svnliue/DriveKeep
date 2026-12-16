@@ -8,6 +8,7 @@ on:
 
 jobs:
   test:
+    name: Unit & Mocked API Tests (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -28,3 +29,52 @@ jobs:
 
       - name: Run unit and API integration tests
         run: npm test
+
+  postgis-integration:
+    name: Real PostGIS 16 Integration Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4-alpine
+        env:
+          POSTGRES_DB: drivekeep_db
+          POSTGRES_USER: drivekeep_app
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U drivekeep_app -d drivekeep_db"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_NAME: drivekeep_db
+      DB_USER: drivekeep_app
+      DB_PASSWORD: ci_test_password
+      DB_SSL: 'false'
+      JWT_SECRET: ci-postgis-integration-secret-key-32chars
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply schema.sql and seed.sql to PostGIS
+        run: |
+          PGPASSWORD="$DB_PASSWORD" psql -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f db/schema.sql
+          PGPASSWORD="$DB_PASSWORD" psql -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -f db/seed.sql
+
+      - name: Run real PostGIS integration suite
+        run: npm run test:integration

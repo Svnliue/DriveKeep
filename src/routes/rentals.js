@@ -170,92 +170,110 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
       throw new HttpError(400, 'Geçersiz park koordinatları.');
     }
 
-    const existing = await db.query(
-      'SELECT kiralama_id, arac_id, kullanici_id, bitis_zamani FROM public.kiralama WHERE kiralama_id = $1',
-      [kiralamaId]
-    );
+    const client =
+      typeof db.getClient === 'function'
+        ? await db.getClient()
+        : { query: db.query.bind(db), release() {} };
 
-    if (existing.rows.length === 0) {
-      throw new HttpError(404, 'Kiralama kaydı bulunamadı.');
-    }
-
-    const record = existing.rows[0];
-    const isAdmin = req.user.rol === 'admin';
-    if (!isAdmin && Number(record.kullanici_id) !== req.user.kullaniciId) {
-      throw new HttpError(403, 'Başka bir kullanıcıya ait kiralamayı sonlandıramazsınız.');
-    }
-    if (aracId && Number(record.arac_id) !== aracId) {
-      throw new HttpError(400, 'Belirtilen Araç ID bu kiralama kaydı ile eşleşmiyor.');
-    }
-    if (record.bitis_zamani !== null) {
-      throw new HttpError(409, 'Bu kiralama zaten sonlandırılmış.');
-    }
-
-    if (coords) {
-      const geofence = await checkPointGeofence(db, coords.lat, coords.lon);
-      if (!geofence.canPark) {
-        if (opsEventLog) {
-          opsEventLog.record(
-            'geofence:blocked',
-            'warning',
-            `Geofence Engeli: Kiralama #${kiralamaId} (Araç #${record.arac_id}) park denemesi reddedildi — ${geofence.reason}`,
-            { kiralamaId, aracId: Number(record.arac_id), lat: coords.lat, lon: coords.lon }
-          );
-        }
-        throw new HttpError(422, geofence.reason);
-      }
-    }
-
-    const updateRental = await db.query(
-      `UPDATE public.kiralama
-       SET bitis_zamani = CURRENT_TIMESTAMP
-       WHERE kiralama_id = $1 AND bitis_zamani IS NULL
-       RETURNING kiralama_id, arac_id, kullanici_id, baslangic_zamani, bitis_zamani, toplam_ucret`,
-      [kiralamaId]
-    );
-
-    if (updateRental.rows.length === 0) {
-      throw new HttpError(409, 'Bu kiralama zaten sonlandırılmış.');
-    }
-
-    const rentalData = updateRental.rows[0];
-
-    if (coords) {
-      await db.query(
-        `INSERT INTO public.konumtakip (arac_id, geometri)
-         VALUES ($1, public.ST_SetSRID(public.ST_MakePoint($2, $3), 4326))`,
-        [Number(rentalData.arac_id), coords.lon, coords.lat]
-      );
-    }
-
-    const feeNumeric =
-      rentalData.toplam_ucret !== null && rentalData.toplam_ucret !== undefined
-        ? Number(rentalData.toplam_ucret)
-        : 0;
-
+    let rentalData = null;
     let kalanBakiye = null;
-    if (feeNumeric > 0 && rentalData.kullanici_id) {
-      const walletRes = await db.query(
-        `UPDATE public.kullanici
-         SET bakiye = GREATEST(0, bakiye - $1)
-         WHERE kullanici_id = $2
-         RETURNING bakiye`,
-        [feeNumeric, Number(rentalData.kullanici_id)]
+
+    try {
+      await client.query('BEGIN');
+
+      const existing = await client.query(
+        'SELECT kiralama_id, arac_id, kullanici_id, bitis_zamani FROM public.kiralama WHERE kiralama_id = $1 FOR UPDATE',
+        [kiralamaId]
       );
-      if (walletRes.rows && walletRes.rows.length > 0) {
-        kalanBakiye = Number(walletRes.rows[0].bakiye);
+
+      if (existing.rows.length === 0) {
+        throw new HttpError(404, 'Kiralama kaydı bulunamadı.');
       }
 
-      await db.query(
-        `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
-         VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
-        [
-          Number(rentalData.kullanici_id),
-          Number(rentalData.kiralama_id),
-          feeNumeric,
-          `Kiralama #${rentalData.kiralama_id} sürüş ücreti`,
-        ]
+      const record = existing.rows[0];
+      const isAdmin = req.user.rol === 'admin';
+      if (!isAdmin && Number(record.kullanici_id) !== req.user.kullaniciId) {
+        throw new HttpError(403, 'Başka bir kullanıcıya ait kiralamayı sonlandıramazsınız.');
+      }
+      if (aracId && Number(record.arac_id) !== aracId) {
+        throw new HttpError(400, 'Belirtilen Araç ID bu kiralama kaydı ile eşleşmiyor.');
+      }
+      if (record.bitis_zamani !== null) {
+        throw new HttpError(409, 'Bu kiralama zaten sonlandırılmış.');
+      }
+
+      if (coords) {
+        const geofence = await checkPointGeofence(client, coords.lat, coords.lon);
+        if (!geofence.canPark) {
+          if (opsEventLog) {
+            opsEventLog.record(
+              'geofence:blocked',
+              'warning',
+              `Geofence Engeli: Kiralama #${kiralamaId} (Araç #${record.arac_id}) park denemesi reddedildi — ${geofence.reason}`,
+              { kiralamaId, aracId: Number(record.arac_id), lat: coords.lat, lon: coords.lon }
+            );
+          }
+          throw new HttpError(422, geofence.reason);
+        }
+      }
+
+      const updateRental = await client.query(
+        `UPDATE public.kiralama
+         SET bitis_zamani = CURRENT_TIMESTAMP
+         WHERE kiralama_id = $1 AND bitis_zamani IS NULL
+         RETURNING kiralama_id, arac_id, kullanici_id, baslangic_zamani, bitis_zamani, toplam_ucret`,
+        [kiralamaId]
       );
+
+      if (updateRental.rows.length === 0) {
+        throw new HttpError(409, 'Bu kiralama zaten sonlandırılmış.');
+      }
+
+      rentalData = updateRental.rows[0];
+
+      if (coords) {
+        await client.query(
+          `INSERT INTO public.konumtakip (arac_id, geometri)
+           VALUES ($1, public.ST_SetSRID(public.ST_MakePoint($2, $3), 4326))`,
+          [Number(rentalData.arac_id), coords.lon, coords.lat]
+        );
+      }
+
+      const feeNumeric =
+        rentalData.toplam_ucret !== null && rentalData.toplam_ucret !== undefined
+          ? Number(rentalData.toplam_ucret)
+          : 0;
+
+      if (feeNumeric > 0 && rentalData.kullanici_id) {
+        const walletRes = await client.query(
+          `UPDATE public.kullanici
+           SET bakiye = GREATEST(0, bakiye - $1)
+           WHERE kullanici_id = $2
+           RETURNING bakiye`,
+          [feeNumeric, Number(rentalData.kullanici_id)]
+        );
+        if (walletRes.rows && walletRes.rows.length > 0) {
+          kalanBakiye = Number(walletRes.rows[0].bakiye);
+        }
+
+        await client.query(
+          `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
+           VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
+          [
+            Number(rentalData.kullanici_id),
+            Number(rentalData.kiralama_id),
+            feeNumeric,
+            `Kiralama #${rentalData.kiralama_id} sürüş ücreti`,
+          ]
+        );
+      }
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
     }
 
     const sureSaniye = Math.floor(
