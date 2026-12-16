@@ -1256,6 +1256,26 @@ body.dark-mode .leaflet-tile-pane {
   white-space: nowrap;
 }
 
+.dk-zone-draw-bar {
+  position: absolute;
+  top: 62px;
+  left: 14px;
+  z-index: 410;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--glass-bg, rgba(255, 255, 255, 0.92));
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 /* ============================================================================
    Modals (Clean Surface Overrides over Bootstrap Modal)
    ============================================================================ */

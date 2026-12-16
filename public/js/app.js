@@ -124,6 +124,10 @@ function renderAuthState() {
     if (adminPanel) {
       adminPanel.classList.toggle('d-none', !isAdmin);
     }
+    const drawBtn = document.getElementById('start-zone-draw-btn');
+    if (drawBtn) {
+      drawBtn.classList.toggle('d-none', !isAdmin);
+    }
   } else {
     userControls.classList.remove('d-flex');
     userControls.classList.add('d-none');
@@ -131,6 +135,10 @@ function renderAuthState() {
     guestControls.classList.add('d-flex');
     if (adminPanel) {
       adminPanel.classList.add('d-none');
+    }
+    const drawBtn = document.getElementById('start-zone-draw-btn');
+    if (drawBtn) {
+      drawBtn.classList.add('d-none');
     }
   }
 }
@@ -628,11 +636,147 @@ async function loadVehicleMarkers() {
   }
 }
 
+const zoneDrawLayer = L.layerGroup().addTo(map);
+let isDrawingZone = false;
+let zoneDrawPoints = [];
+
+function renderZoneDrawPreview() {
+  zoneDrawLayer.clearLayers();
+  const hint = document.getElementById('zone-draw-hint');
+  const finishBtn = document.getElementById('zone-draw-finish-btn');
+
+  if (hint) {
+    hint.textContent =
+      zoneDrawPoints.length < 3
+        ? `Haritaya en az 3 köşe noktası tıklayın (${zoneDrawPoints.length} nokta)`
+        : `${zoneDrawPoints.length} köşe seçildi — Kaydet'e basarak bölgeyi ekleyin`;
+  }
+  if (finishBtn) {
+    finishBtn.disabled = zoneDrawPoints.length < 3;
+  }
+
+  zoneDrawPoints.forEach((pt, idx) => {
+    L.circleMarker(pt, {
+      radius: 5,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: idx === 0 ? '#059669' : '#0284c7',
+      fillOpacity: 1,
+    }).addTo(zoneDrawLayer);
+  });
+
+  if (zoneDrawPoints.length >= 2) {
+    if (zoneDrawPoints.length >= 3) {
+      L.polygon(zoneDrawPoints, {
+        color: '#0284c7',
+        weight: 2,
+        dashArray: '5, 5',
+        fillColor: '#38bdf8',
+        fillOpacity: 0.2,
+      }).addTo(zoneDrawLayer);
+    } else {
+      L.polyline(zoneDrawPoints, {
+        color: '#0284c7',
+        weight: 2,
+        dashArray: '5, 5',
+      }).addTo(zoneDrawLayer);
+    }
+  }
+}
+
+function startZoneDrawing() {
+  if (!currentUser || currentUser.rol !== 'admin') return;
+  isDrawingZone = true;
+  zoneDrawPoints = [];
+  locationMarkerGroup.clearLayers();
+  renderZoneDrawPreview();
+  const bar = document.getElementById('zone-draw-bar');
+  if (bar) bar.classList.remove('d-none');
+  const mapEl = document.getElementById('mapid');
+  if (mapEl) {
+    mapEl.style.cursor = 'crosshair';
+    mapEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function cancelZoneDrawing() {
+  isDrawingZone = false;
+  zoneDrawPoints = [];
+  zoneDrawLayer.clearLayers();
+  const bar = document.getElementById('zone-draw-bar');
+  if (bar) bar.classList.add('d-none');
+  const mapEl = document.getElementById('mapid');
+  if (mapEl) mapEl.style.cursor = '';
+}
+
+function undoZoneDrawPoint() {
+  if (zoneDrawPoints.length > 0) {
+    zoneDrawPoints.pop();
+    renderZoneDrawPreview();
+  }
+}
+
+function openZoneEditorModal() {
+  if (zoneDrawPoints.length < 3) return;
+  clearBoxError('zone-editor-error');
+  document.getElementById('zone-editor-name').value = '';
+  document.getElementById('zone-editor-type').value = 'yasak_park';
+  document.getElementById('zone-editor-speed').value = '';
+  document.getElementById('zone-editor-points-summary').textContent = `${zoneDrawPoints.length} köşeli poligon PostGIS (SRID 4326) olarak kaydedilecek.`;
+  $('#zoneEditorModal').modal('show');
+}
+
+async function submitZoneEditor() {
+  clearBoxError('zone-editor-error');
+  const bolgeAdi = document.getElementById('zone-editor-name').value.trim();
+  const bolgeTipi = document.getElementById('zone-editor-type').value;
+  const maxHizRaw = document.getElementById('zone-editor-speed').value;
+
+  const payload = {
+    bolgeAdi,
+    bolgeTipi,
+    points: zoneDrawPoints,
+  };
+  if (maxHizRaw !== '') {
+    payload.maxHizKmh = Number(maxHizRaw);
+  }
+
+  const btn = document.getElementById('submit-zone-editor-btn');
+  btn.disabled = true;
+
+  try {
+    const res = await apiFetch('/admin/bolgeler', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showBoxError('zone-editor-error', data.message || 'Bölge kaydedilemedi.');
+      return;
+    }
+
+    $('#zoneEditorModal').modal('hide');
+    cancelZoneDrawing();
+    await Promise.all([loadGeofenceZones(), loadAdminPanel()]);
+  } catch {
+    showBoxError('zone-editor-error', 'Sunucuya bağlanılamadı.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 // ============================================================================
 // 5. Harita Tıklama: Geofence & En Yakın Müsait Araçlar
 // ============================================================================
 
 map.on('click', async (e) => {
+  if (isDrawingZone) {
+    zoneDrawPoints.push([Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))]);
+    renderZoneDrawPreview();
+    return;
+  }
+
   locationMarkerGroup.clearLayers();
 
   const { lat, lng: lon } = e.latlng;
@@ -1115,11 +1259,12 @@ async function loadAdminPanel() {
   if (!currentUser || currentUser.rol !== 'admin') return;
 
   try {
-    const [summaryRes, vehiclesRes, serviceRes, simRes] = await Promise.all([
+    const [summaryRes, vehiclesRes, serviceRes, simRes, zonesRes] = await Promise.all([
       apiFetch('/admin/ozet'),
       apiFetch('/araclar/konum'),
       apiFetch('/admin/servis'),
       apiFetch('/admin/simulasyon'),
+      apiFetch('/admin/bolgeler'),
     ]);
 
     if (summaryRes.ok) {
@@ -1199,8 +1344,97 @@ async function loadAdminPanel() {
       cachedOpsEvents = Array.isArray(simData.events) ? simData.events : [];
       renderOpsEventFeed(cachedOpsEvents);
     }
+
+    if (zonesRes.ok) {
+      const zones = await zonesRes.json();
+      renderAdminZones(zones);
+    }
   } catch (err) {
     console.error('Admin panel yüklenemedi:', err);
+  }
+}
+
+function renderAdminZones(zones) {
+  const countEl = document.getElementById('admin-zones-count');
+  if (countEl) countEl.textContent = zones.length;
+
+  const tbody = document.querySelector('#admin-zones-table tbody');
+  if (!tbody) return;
+  tbody.textContent = '';
+
+  zones.forEach((zone) => {
+    const row = tbody.insertRow();
+    const idCell = row.insertCell();
+    idCell.className = 'mono';
+    idCell.textContent = `#${zone.bolge_id}`;
+
+    row.insertCell().textContent = zone.bolge_adi;
+
+    const typeCell = row.insertCell();
+    const typeBadge = document.createElement('span');
+    typeBadge.className =
+      zone.bolge_tipi === 'yasak_park'
+        ? 'dk-badge dk-badge--danger'
+        : zone.bolge_tipi === 'dusuk_hiz'
+          ? 'dk-badge dk-badge--warn'
+          : 'dk-badge dk-badge--success';
+    typeBadge.textContent =
+      zone.bolge_tipi === 'yasak_park'
+        ? 'Yasak Park'
+        : zone.bolge_tipi === 'dusuk_hiz'
+          ? 'Düşük Hız'
+          : 'Hizmet Alanı';
+    typeCell.appendChild(typeBadge);
+
+    const speedCell = row.insertCell();
+    speedCell.className = 'mono';
+    speedCell.textContent = zone.max_hiz_kmh ? `${zone.max_hiz_kmh} km/s` : '—';
+
+    const statusCell = row.insertCell();
+    const stBadge = document.createElement('span');
+    stBadge.className = zone.aktif ? 'dk-badge dk-badge--success' : 'dk-badge dk-badge--muted';
+    stBadge.textContent = zone.aktif ? 'Aktif' : 'Pasif';
+    statusCell.appendChild(stBadge);
+
+    const actionCell = row.insertCell();
+    const actions = document.createElement('div');
+    actions.className = 'dk-action-row';
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'dk-btn dk-btn--ghost dk-btn--sm';
+    toggleBtn.textContent = zone.aktif ? 'Pasifleştir' : 'Aktifleştir';
+    toggleBtn.addEventListener('click', () => adminToggleZone(zone.bolge_id, !zone.aktif));
+    actions.appendChild(toggleBtn);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'dk-btn dk-btn--danger-soft dk-btn--sm';
+    delBtn.textContent = 'Sil';
+    delBtn.addEventListener('click', () => adminDeleteZone(zone.bolge_id));
+    actions.appendChild(delBtn);
+
+    actionCell.appendChild(actions);
+  });
+}
+
+async function adminToggleZone(bolgeId, aktif) {
+  const res = await apiFetch(`/admin/bolgeler/${bolgeId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ aktif }),
+  });
+  if (res.ok) {
+    await Promise.all([loadGeofenceZones(), loadAdminPanel()]);
+  }
+}
+
+async function adminDeleteZone(bolgeId) {
+  const res = await apiFetch(`/admin/bolgeler/${bolgeId}`, {
+    method: 'DELETE',
+  });
+  if (res.ok) {
+    await Promise.all([loadGeofenceZones(), loadAdminPanel()]);
   }
 }
 
@@ -1699,7 +1933,7 @@ function initEventListeners() {
       document.querySelectorAll('.dk-admin-tab').forEach((t) =>
         t.classList.toggle('is-active', t === tab)
       );
-      ['fleet', 'service', 'ops'].forEach((name) => {
+      ['fleet', 'service', 'zones', 'ops', 'analytics'].forEach((name) => {
         const panel = document.getElementById(`admin-tab-${name}`);
         if (panel) panel.classList.toggle('d-none', name !== target);
       });
@@ -1710,6 +1944,19 @@ function initEventListeners() {
     openServiceTicketModal()
   );
   document.getElementById('submit-service-ticket-btn').addEventListener('click', submitServiceTicket);
+
+  const startZoneDrawBtn = document.getElementById('start-zone-draw-btn');
+  if (startZoneDrawBtn) startZoneDrawBtn.addEventListener('click', startZoneDrawing);
+  const adminDrawShortcut = document.getElementById('admin-draw-zone-shortcut');
+  if (adminDrawShortcut) adminDrawShortcut.addEventListener('click', startZoneDrawing);
+  const undoZoneBtn = document.getElementById('zone-draw-undo-btn');
+  if (undoZoneBtn) undoZoneBtn.addEventListener('click', undoZoneDrawPoint);
+  const finishZoneBtn = document.getElementById('zone-draw-finish-btn');
+  if (finishZoneBtn) finishZoneBtn.addEventListener('click', openZoneEditorModal);
+  const cancelZoneBtn = document.getElementById('zone-draw-cancel-btn');
+  if (cancelZoneBtn) cancelZoneBtn.addEventListener('click', cancelZoneDrawing);
+  const submitZoneBtn = document.getElementById('submit-zone-editor-btn');
+  if (submitZoneBtn) submitZoneBtn.addEventListener('click', submitZoneEditor);
 
   const demoToggle = document.getElementById('demo-traffic-toggle');
   if (demoToggle) {
@@ -1765,6 +2012,11 @@ function initRealtimeStream() {
     } catch (err) {
       console.error('SSE simulation:status parse hatası:', err);
     }
+  });
+
+  source.addEventListener('zones:updated', () => {
+    loadGeofenceZones();
+    loadAdminPanel();
   });
 
   const handleFleetRefresh = () => {

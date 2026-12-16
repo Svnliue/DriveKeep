@@ -18,6 +18,7 @@ const createTelemetryRouter = require('./routes/telemetry');
 const createWalletRouter = require('./routes/wallet');
 const createAdminRouter = require('./routes/admin');
 const createServiceRouter = require('./routes/service');
+const createAdminZonesRouter = require('./routes/adminZones');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 function buildCorsOptions(env = process.env) {
@@ -144,6 +145,15 @@ function createApp({
   app.use(
     '/api/admin/servis',
     createServiceRouter(db, {
+      authenticate: auth.authenticate,
+      requireRole: auth.requireRole,
+      realtimeHub,
+      opsEventLog: resolvedOpsLog,
+    })
+  );
+  app.use(
+    '/api/admin/bolgeler',
+    createAdminZonesRouter(db, {
       authenticate: auth.authenticate,
       requireRole: auth.requireRole,
       realtimeHub,
