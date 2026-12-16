@@ -5,6 +5,7 @@ const helmet = require('helmet');
 
 const defaultDb = require('./config/db');
 const { createAuthMiddleware } = require('./middleware/auth');
+const { createRateLimiter, getClientIp } = require('./middleware/rateLimit');
 const { createRealtimeHub } = require('./services/realtimeHub');
 const { createOpsEventLog } = require('./services/opsEventLog');
 const { createDemoTrafficSimulator } = require('./services/demoTrafficSimulator');
@@ -42,7 +43,10 @@ function buildCorsOptions(env = process.env) {
 function createApp({
   db = defaultDb,
   env = process.env,
-  realtimeHub = createRealtimeHub(),
+  realtimeHub = createRealtimeHub({
+    maxClients: Number(env.SSE_MAX_CLIENTS) || 200,
+    maxClientsPerIp: Number(env.SSE_MAX_CLIENTS_PER_IP) || 10,
+  }),
   opsEventLog = null,
   demoSimulator = null,
 } = {}) {
@@ -57,6 +61,20 @@ function createApp({
       opsEventLog: resolvedOpsLog,
       intervalMs: Number(env.DEMO_TRAFFIC_INTERVAL_MS) || 7000,
     });
+
+  const rateLimitEnabled = env.RATE_LIMIT_DISABLED !== 'true';
+  const authLimiter = createRateLimiter({
+    windowMs: Number(env.AUTH_RATE_LIMIT_WINDOW_MS) || 60_000,
+    max: Number(env.AUTH_RATE_LIMIT_MAX) || 20,
+    message: 'Çok fazla giriş/kayıt denemesi yapıldı. Lütfen 1 dakika bekleyin.',
+    enabled: rateLimitEnabled,
+  });
+  const walletLimiter = createRateLimiter({
+    windowMs: Number(env.WALLET_RATE_LIMIT_WINDOW_MS) || 60_000,
+    max: Number(env.WALLET_RATE_LIMIT_MAX) || 15,
+    message: 'Çok fazla cüzdan yükleme isteği gönderildi. Lütfen kısa süre bekleyin.',
+    enabled: rateLimitEnabled,
+  });
 
   app.locals.realtimeHub = realtimeHub;
   app.locals.opsEventLog = resolvedOpsLog;
@@ -93,12 +111,15 @@ function createApp({
     }
   });
 
-  // Real-time Server-Sent Events stream for live fleet updates
+  // Real-time Server-Sent Events stream for live fleet updates (with per-IP cap)
   app.get('/api/stream', (req, res) => {
-    realtimeHub.addClient(res);
+    realtimeHub.addClient(res, getClientIp(req));
   });
 
-  // Feature routers
+  // Feature routers (with targeted brute-force & abuse rate limiting)
+  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/register', authLimiter);
+  app.use('/api/cuzdan/yukle', walletLimiter);
   app.use('/api/auth', createAuthRouter(db, { authenticate: auth.authenticate, env }));
   app.use('/api/araclar', createVehiclesRouter(db));
   app.use(
