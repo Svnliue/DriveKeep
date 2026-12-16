@@ -1,3 +1,6 @@
+const { advanceAlongRoad } = require('./amasyaRoadGraph');
+const { createAlertAutomation } = require('./alertAutomation');
+
 const BATTERY_DRAIN_BY_MODE = {
   Eko: 0.4,
   Standart: 0.7,
@@ -15,24 +18,25 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
-function computeNextStep(vehicle, randomFn = Math.random) {
+function computeNextStep(vehicle, randomFn = Math.random, routeState = null) {
   const mode = vehicle.surus_modu || 'Standart';
   const stepScale = mode === 'Spor' ? 0.00055 : mode === 'Eko' ? 0.00025 : 0.0004;
 
-  const angle = randomFn() * Math.PI * 2;
-  const deltaLat = Math.sin(angle) * stepScale;
-  const deltaLon = Math.cos(angle) * stepScale;
+  const roadStep = advanceAlongRoad({
+    lat: Number(vehicle.enlem),
+    lon: Number(vehicle.boylam),
+    stepDegrees: stepScale,
+    routeState,
+    randomFn,
+  });
 
-  const nextLat = Number(
-    clamp(Number(vehicle.enlem) + deltaLat, AMASYA_BOUNDS.minLat, AMASYA_BOUNDS.maxLat).toFixed(6)
-  );
-  const nextLon = Number(
-    clamp(Number(vehicle.boylam) + deltaLon, AMASYA_BOUNDS.minLon, AMASYA_BOUNDS.maxLon).toFixed(6)
-  );
+  const nextLat = Number(clamp(roadStep.lat, AMASYA_BOUNDS.minLat, AMASYA_BOUNDS.maxLat).toFixed(6));
+  const nextLon = Number(clamp(roadStep.lon, AMASYA_BOUNDS.minLon, AMASYA_BOUNDS.maxLon).toFixed(6));
 
-  let nextBattery = vehicle.batarya_seviyesi !== null && vehicle.batarya_seviyesi !== undefined
-    ? Number(vehicle.batarya_seviyesi)
-    : null;
+  let nextBattery =
+    vehicle.batarya_seviyesi !== null && vehicle.batarya_seviyesi !== undefined
+      ? Number(vehicle.batarya_seviyesi)
+      : null;
 
   if (vehicle.tur_adi === 'Scooter' && nextBattery !== null) {
     const drain = BATTERY_DRAIN_BY_MODE[mode] ?? BATTERY_DRAIN_BY_MODE.Standart;
@@ -43,6 +47,7 @@ function computeNextStep(vehicle, randomFn = Math.random) {
     lat: nextLat,
     lon: nextLon,
     bataryaSeviyesi: nextBattery,
+    routeState: roadStep.routeState,
   };
 }
 
@@ -50,11 +55,15 @@ function createTelemetrySimulator({
   db,
   realtimeHub,
   opsEventLog = null,
+  alertAutomation = null,
   intervalMs = 5000,
   randomFn = Math.random,
 }) {
   let timer = null;
   let running = false;
+  const vehicleRouteStates = new Map();
+  const resolvedAutomation =
+    alertAutomation || createAlertAutomation({ db, realtimeHub, opsEventLog });
 
   async function tick() {
     if (running) return [];
@@ -88,11 +97,13 @@ function createTelemetrySimulator({
       const updates = [];
 
       for (const vehicle of rows) {
+        const aracId = Number(vehicle.arac_id);
         const prevBattery =
           vehicle.batarya_seviyesi !== null && vehicle.batarya_seviyesi !== undefined
             ? Number(vehicle.batarya_seviyesi)
             : null;
-        const next = computeNextStep(vehicle, randomFn);
+        const next = computeNextStep(vehicle, randomFn, vehicleRouteStates.get(aracId) || null);
+        vehicleRouteStates.set(aracId, next.routeState);
 
         await db.query(
           `INSERT INTO public.konumtakip (arac_id, geometri)
@@ -101,10 +112,10 @@ function createTelemetrySimulator({
         );
 
         if (next.bataryaSeviyesi !== null) {
-          await db.query(
-            'UPDATE public.arac SET batarya_seviyesi = $1 WHERE arac_id = $2',
-            [next.bataryaSeviyesi, vehicle.arac_id]
-          );
+          await db.query('UPDATE public.arac SET batarya_seviyesi = $1 WHERE arac_id = $2', [
+            next.bataryaSeviyesi,
+            vehicle.arac_id,
+          ]);
 
           if (
             opsEventLog &&
@@ -117,13 +128,24 @@ function createTelemetrySimulator({
               'battery:low',
               'warning',
               `Düşük Batarya Uyarısı: ${vehicle.model} (#${vehicle.arac_id}) bataryası %${Math.round(next.bataryaSeviyesi)} seviyesine düştü.`,
-              { aracId: Number(vehicle.arac_id), bataryaSeviyesi: next.bataryaSeviyesi }
+              { aracId, bataryaSeviyesi: next.bataryaSeviyesi }
             );
+          }
+
+          if (vehicle.tur_adi === 'Scooter' && next.bataryaSeviyesi <= 15) {
+            await resolvedAutomation
+              .evaluateLowBattery({
+                aracId,
+                model: vehicle.model,
+                turAdi: vehicle.tur_adi,
+                bataryaSeviyesi: next.bataryaSeviyesi,
+              })
+              .catch(() => {});
           }
         }
 
         const eventPayload = {
-          arac_id: Number(vehicle.arac_id),
+          arac_id: aracId,
           model: vehicle.model,
           tur_adi: vehicle.tur_adi,
           durum: vehicle.durum,

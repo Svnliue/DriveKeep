@@ -1,66 +1,59 @@
 # DriveKeep — Amasya Akıllı Takip & Mikro-Mobilite Platformu 🛴📍
 
-Amasya şehir içi mikro-mobilite araçlarının (scooter ve bisiklet) **canlı GPS takibi, PostGIS geofencing (yasak park & hız bölgeleri), JWT yetkilendirme, sanal cüzdan ücretlendirme ve operatör filo yönetimi** için geliştirilmiş Full-Stack Coğrafi Bilgi Sistemi (GIS) uygulamasıdır.
+Amasya şehir içi mikro-mobilite araçlarının (scooter ve bisiklet) **canlı yol ağı üzerinde GPS takibi, dinamik PostGIS geofencing, 10 dakikalık araç rezervasyonu, talep ısı haritası, JWT/RBAC yetkilendirme, atomik sanal cüzdan ücretlendirme, otomatik arıza kural motoru ve operatör analitik yönetimi** için geliştirilmiş üretim seviyesinde (production-grade) Full-Stack GIS platformudur.
 
 ## 🚀 Öne Çıkan Özellikler
 
-* **Kimlik Doğrulama & RBAC (`JWT + scrypt`):** Kayıt, giriş ve rol bazlı yetkilendirme (`user` / `admin`). Kullanıcılar yalnızca kendi sürüşlerini yönetebilir; admin tüm filoyu ve aktif sürüşleri yönetir.
-* **PostGIS Mekansal Analiz & Geofencing:**
+* **Kimlik Doğrulama, RBAC & Güvenlik (`JWT + scrypt`):** Kayıt, giriş, rol bazlı yetkilendirme (`user` / `admin`), brute-force korumalı **Rate Limiting** (`HTTP 429` + `Retry-After`) ve IP bazlı **SSE bağlantı limiti**.
+* **PostGIS Mekansal Analiz & Dinamik Geofence Editörü:**
   * `geometry(Point, 4326)` + GiST indeks + KNN (`<->`) + `ST_Distance` ile en yakın müsait araçlar gerçek metre mesafesiyle bulunur.
   * `geometry(Polygon, 4326)` + `ST_Contains` ile **Hizmet Alanı (yeşil)**, **Düşük Hız Bölgesi (sarı)** ve **Yasak Park Alanı (kırmızı)** haritada çizilir; yasak bölgeye veya hizmet alanı dışına park engellenir (`HTTP 422`).
-* **Canlı GPS, Batarya Simülasyonu & Real-Time SSE:** Aktif kiralamalardaki araçlar haritada canlı hareket eder, sürüş moduna göre (`Eko`, `Standart`, `Spor`) bataryaları düşer ve tüm bağlı istemciler Server-Sent Events (`/api/stream`) ile anlık güncellenir.
-* **Sürüş Rotası Geçmişi (`Polyline`):** Aktif veya tamamlanan sürüşlere tıklandığında `GET /api/araclar/:id/rota` üzerinden aracın kronolojik GPS izi Leaflet haritasında çizilir.
-* **Sanal Cüzdan & Otomatik Ücretlendirme:** Açılış ücreti bakiye kontrolü veritabanı Stored Procedure (`FOR UPDATE`) ile yapılır; sürüş bitince Trigger ücreti hesaplar, bakiyeden otomatik düşer ve `cuzdan_islemleri` defterine işler.
-* **Operatör (Admin) Filo & Servis İletişim Merkezi:** Filo KPI özeti, yeni araç ekleme, scooter şarj etme, Amasya yetkili saha servis ekipleri rehberi (`tel:`, `mailto:`, tek tık kopyalama) ve servis talebi yaşam döngüsü (tamamlandığında aracı otomatik tekrar hizmete alma).
-* **Aç/Kapa Canlı Demo Trafiği & Operasyon Akışı (Live Ops Feed):** Admin panelinden istenildiğinde açılıp kapatılabilen otopilot simülasyonu (varsayılan kapalı) ile otomatik kiralama, yasak park engeli denemeleri, düşük batarya uyarıları ve canlı SSE olay akışı.
-* **Güvenlik, Docker & CI:** İzole `public/` statik sunumu, Helmet başlıkları, `.env` yönetimi, Docker Compose kurulumu, **46 otomatik test** ve GitHub Actions CI.
+  * Admin panelinden harita üzerine doğrudan tıklayarak yeni poligon çizilebilir, aktif/pasif yapılabilir veya silinebilir (`/api/admin/bolgeler`).
+* **10 Dakikalık Araç Rezervasyonu & Ücret Hesaplayıcı:** Kullanıcılar müsait araçları 10 dk kilitleyebilir (`rezerve` TTL); haritada hedef seçildiğinde araç pop-up'ında tahmini mesafe, süre ve ücret anlık hesaplanır (`/api/araclar/:id/rezerve`, `/api/araclar/:id/tahmin`).
+* **Gerçek Amasya Yol Ağı Simülasyonu, Rota Çizimi & SSE:** Aktif sürüşteki araçlar Amasya’nın gerçek cadde koridorları (`amasyaRoadGraph`) boyunca ilerler, sürüş moduna göre (`Eko`, `Standart`, `Spor`) batarya tüketir, tüm istemcilere SSE (`/api/stream`) ile yayınlanır ve sürüş izleri `Polyline` olarak haritada görüntülenir.
+* **Otomatik Bakım Kural Motoru & Servis İletişim Merkezi:** Bataryası %15 ve altına düşen scooterlar için otomatik kritik batarya servis talebi açılır; Admin **Servis & İletişim** sekmesinde yetkili ekipler rehberi (`tel:`, `mailto:`, kopyala) ve talep yaşam döngüsü yönetilir.
+* **Talep Isı Haritası, Analitik & Rapor Dışa Aktarma:** Haritada tek tıkla **Isı Haritası** katmanı açılabilir; Admin **Analitik & Rapor** sekmesinde günlük gelir, en çok kullanılan araçlar grafikleri ve UTF-8 BOM destekli **CSV / JSON rapor indirme** bulunur.
+* **Atomik İşlemler & Kalıcı Denetim Kaydı (`operasyon_loglari`):** Kiralama başlatma (Stored Procedure `FOR UPDATE`) ve bitirme (`BEGIN / FOR UPDATE / COMMIT / ROLLBACK`) tam ACID transaction ile çalışır; tüm kritik olaylar PostgreSQL’de kalıcı olarak saklanır (`/api/admin/audit`).
+* **OpenAPI 3.0 (`/api/docs`), Modüler ES Frontend, Docker & CI:** Native ES Modules frontend (`public/js/modules/`), etkileşimli Swagger UI, production `Dockerfile`, versiyonlu SQL migration (`npm run migrate`), ESLint + Prettier ve **58 birim + 2 gerçek PostGIS 16 E2E testi** (GitHub Actions CI).
 
 ## 🛠 Teknoloji Yığını
 
 | Katman | Teknolojiler |
 | :--- | :--- |
-| **Frontend** | HTML5, CSS3 (Dark Mode), Vanilla JavaScript (ES6+), Bootstrap 4.6, Leaflet 1.9, EventSource (SSE) |
-| **Backend** | Node.js (20+), Express 5, JSON Web Token (`jsonwebtoken`), `crypto.scrypt`, Helmet, CORS, dotenv |
-| **Veritabanı** | PostgreSQL 16+, PostGIS 3.4 (Point & Polygon GiST Index, View, Stored Procedure, Triggers) |
-| **Altyapı & Test** | Docker Compose, Node Test Runner (`node:test`), GitHub Actions CI |
+| **Frontend** | HTML5, CSS3 (Dark Mode), Native ES Modules (ES6+), Bootstrap 4.6, Leaflet 1.9, EventSource (SSE) |
+| **Backend** | Node.js (20+), Express 5, JWT (`jsonwebtoken`), `crypto.scrypt`, Helmet, CORS, Rate Limiter, OpenAPI 3.0 |
+| **Veritabanı** | PostgreSQL 16+, PostGIS 3.4 (Point & Polygon GiST Index, View, Stored Procedure, Triggers, SQL Migrations) |
+| **Kalite & DevOps** | Docker & Compose (full-stack profile), Node Test Runner (`node:test`), ESLint 9, Prettier, GitHub Actions CI |
 
 ## 📁 Proje Yapısı
 
 ```text
 DriveKeep/
-├── .github/workflows/ci.yml       # GitHub Actions CI (Node 20 & 22)
+├── .github/workflows/ci.yml            # CI: ESLint + Node 20/22 birim testleri + gerçek PostGIS 16 E2E testi
 ├── db/
-│   ├── schema.sql                 # PostGIS tabloları (arac, bolge, kiralama, cuzdan_islemleri, servis_*), view, procedure, trigger
-│   └── seed.sql                   # Amasya filosu, geofence poligonları, GPS rota izleri, servis ekipleri ve demo hesaplar
-├── public/                        # Tarayıcıya sunulan izole statik frontend
+│   ├── schema.sql                      # PostGIS tabloları, indeksler, view, stored procedure, triggerlar
+│   ├── seed.sql                        # Amasya filosu, geofence poligonları, rota izleri, ekipler ve demo hesaplar
+│   └── migrations/                     # Versiyonlu SQL migration dosyaları (npm run migrate)
+├── public/                             # İzole statik frontend
 │   ├── css/style.css
-│   ├── js/app.js
+│   ├── js/
+│   │   ├── main.js                     # Modüler ES giriş noktası
+│   │   └── modules/                    # state, api, auth, map, rentals, wallet, admin, sse
 │   └── index.html
+├── scripts/migrate.js                  # Idempotent veritabanı migration çalıştırıcısı
 ├── src/
-│   ├── config/db.js               # .env tabanlı PostgreSQL havuzu
-│   ├── middleware/
-│   │   ├── auth.js                # JWT doğrulama & RBAC (requireRole)
-│   │   └── errorHandler.js        # Güvenli hata yönetimi
-│   ├── routes/
-│   │   ├── admin.js               # Admin KPI, yeni araç, bakım, şarj ve demo simülasyon kontrolü
-│   │   ├── auth.js                # /register, /login, /me
-│   │   ├── maintenance.js         # Düşük bataryalı scooter listesi
-│   │   ├── rentals.js             # Kiralama başlat/bitir (Geofence + Cüzdan entegreli)
-│   │   ├── service.js             # Admin servis ekipleri rehberi & bakım talepleri yaşam döngüsü
-│   │   ├── telemetry.js           # IoT/Operatör GPS telemetri alımı
-│   │   ├── vehicles.js            # Konum, en yakın araç ve GPS rota geçmişi sorguları
-│   │   ├── wallet.js              # Sanal cüzdan bakiye & yükleme
-│   │   └── zones.js               # GeoJSON bölgeler & ST_Contains kontrolü
-│   ├── services/
-│   │   ├── demoTrafficSimulator.js # Aç/kapa canlı demo sürüş & geofence testi otopilotu
-│   │   ├── opsEventLog.js         # Canlı operasyon olay akışı (SSE broadcast)
-│   │   ├── realtimeHub.js         # SSE yayın merkezi (/api/stream)
-│   │   └── telemetrySimulator.js  # Canlı GPS hareket ve batarya tüketim simülatörü
-│   ├── utils/                     # auth, geofence, validation yardımcıları
-│   ├── app.js                     # Express uygulama fabrikası
-│   └── server.js                  # HTTP sunucu + simülatör + graceful shutdown
-├── tests/                         # 46 birim ve entegrasyon testi
-├── docker-compose.yml             # Tek komutla PostgreSQL 16 + PostGIS
+│   ├── config/db.js                    # .env tabanlı PostgreSQL havuzu
+│   ├── docs/openapi.js                 # OpenAPI 3.0.3 şeması ve Swagger UI (/api/docs)
+│   ├── middleware/                     # auth.js, rateLimit.js, errorHandler.js
+│   ├── routes/                         # admin, adminZones, analytics, auth, maintenance, rentals, service, telemetry, vehicles, wallet, zones
+│   ├── services/                       # alertAutomation, amasyaRoadGraph, demoTrafficSimulator, opsEventLog, realtimeHub, telemetrySimulator
+│   ├── utils/                          # auth, geofence, validation
+│   ├── app.js                          # Express uygulama fabrikası
+│   └── server.js                       # HTTP sunucu + simülatör + graceful shutdown
+├── tests/                              # 58 birim/API testi + tests/integration/ gerçek PostGIS E2E testi
+├── Dockerfile                          # Production Node 22 Alpine container imajı
+├── docker-compose.yml                  # PostGIS + opsiyonel full-stack API servisi
+├── eslint.config.js & .prettierrc      # Kod kalite ve biçimlendirme kuralları
 └── .env.example
 ```
 
@@ -78,10 +71,10 @@ cp .env.example .env
 ### 2. Veritabanını başlat (Docker önerilir)
 
 ```bash
-docker compose up -d
+docker compose up -d --wait
 ```
 
-*(Alternatif olarak mevcut PostgreSQL + PostGIS veritabanında `psql -d drivekeep_db -f db/schema.sql` ve `psql -d drivekeep_db -f db/seed.sql` çalıştırabilirsiniz.)*
+*(Mevcut veritabanınızı silmeden şema güncellemelerini uygulamak için `npm run migrate` çalıştırabilirsiniz. Tüm uygulamayı API dahil Docker içinde çalıştırmak için `docker compose --profile full up -d --build` kullanabilirsiniz.)*
 
 ### 3. Uygulamayı başlat
 
@@ -91,7 +84,8 @@ npm start
 npm run dev
 ```
 
-Tarayıcıda `http://localhost:3000` adresini açın.
+* Uygulama arayüzü: `http://localhost:3000`
+* Etkileşimli API Dokümantasyonu (Swagger UI): `http://localhost:3000/api/docs`
 
 ### Demo Hesaplar (`db/seed.sql`)
 
@@ -100,45 +94,36 @@ Tarayıcıda `http://localhost:3000` adresini açın.
 | **Admin (Operatör)** | `admin@drivekeep.local` | `Admin123!` |
 | **Kullanıcı** | `ayse.yilmaz@example.com` | `Demo123!` |
 
-## 📡 API Uç Noktaları
+## 📡 Başlıca API Uç Noktaları
+
+Tüm şemalar ve etkileşimli test ekranı **`/api/docs`** (`/api/openapi.json`) adresinde sunulur:
 
 | Metot | Uç Nokta | Yetki | Açıklama |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Açık | Sunucu, DB, SSE istemci sayısı ve demo trafik durumu |
-| `GET` | `/api/stream` | Açık | Gerçek zamanlı SSE akışı (`vehicle:updated`, `rental:*`, `fleet:updated`, `ops:event`, `simulation:status`) |
-| `POST` | `/api/auth/register` | Açık | Yeni kullanıcı kaydı ve JWT üretimi |
-| `POST` | `/api/auth/login` | Açık | E-posta/şifre girişi ve JWT üretimi |
-| `GET` | `/api/auth/me` | JWT | Giriş yapan kullanıcı profili ve bakiyesi |
-| `GET` | `/api/araclar/konum` | Açık | Tüm araçların güncel PostGIS konumları |
-| `GET` | `/api/araclar/yakin?lat=&lon=` | Açık | Koordinata en yakın müsait araçlar (`ST_Distance`) |
-| `GET` | `/api/araclar/:id/rota?limit=` | Açık | Aracın kronolojik GPS sürüş rotası (`Polyline` verisi) |
-| `GET` | `/api/bakim/dusuk-batarya` | Açık | Bataryası %20 ve altındaki müsait scooterlar |
-| `GET` | `/api/bolgeler` | Açık | Aktif geofence poligonları (GeoJSON) |
-| `GET` | `/api/bolgeler/kontrol?lat=&lon=` | Açık | Koordinat için park/hız bölge kontrolü (`ST_Contains`) |
-| `GET` | `/api/kiralamalar/aktif` | JWT | Kullanıcının (admin için tüm) aktif kiralamaları |
-| `GET` | `/api/kiralamalar/gecmis` | JWT | Kullanıcının (admin için tüm) geçmiş kiralamaları |
-| `POST` | `/api/kiralamalar/baslat` | JWT | Bakiye & batarya kontrollü atomik kiralama başlatma |
-| `POST` | `/api/kiralamalar/bitir` | JWT | Geofence kontrollü bitirme + otomatik ücret & cüzdan kesintisi |
-| `GET` | `/api/cuzdan` | JWT | Güncel bakiye ve işlem geçmişi |
-| `POST` | `/api/cuzdan/yukle` | JWT | Sanal cüzdana bakiye yükleme (10–5000 TL) |
-| `POST` | `/api/telemetry` | Admin | Canlı GPS & batarya telemetri güncellemesi |
-| `GET` | `/api/admin/ozet` | Admin | Filo KPI ve toplam gelir özeti |
-| `POST` | `/api/admin/araclar` | Admin | Filoya yeni araç ve ilk PostGIS konumunu ekleme |
-| `PATCH` | `/api/admin/araclar/:id/durum` | Admin | Araç durumunu `bos` / `bakim` arasında değiştirme |
-| `POST` | `/api/admin/araclar/:id/sarj` | Admin | Scooter bataryasını şarj etme (%100) |
-| `GET` | `/api/admin/servis` | Admin | Yetkili servis ekipleri rehberi ve bakım talepleri |
-| `POST` | `/api/admin/servis/talepler` | Admin | Yeni servis talebi açma (aracı otomatik bakıma alır) |
-| `PATCH` | `/api/admin/servis/talepler/:id` | Admin | Servis talebi durum güncelleme (tamamlanınca aracı müsait yapar) |
-| `GET` | `/api/admin/simulasyon` | Admin | Canlı demo trafik durumu ve son operasyon olay akışı |
-| `POST` | `/api/admin/simulasyon` | Admin | Canlı demo trafiğini açma/kapatma (`{ active: true/false }`) |
+| `GET` | `/api/docs` / `/api/openapi.json` | Açık | OpenAPI 3.0.3 Swagger UI & JSON şeması |
+| `GET` | `/api/stream` | Açık | Gerçek zamanlı SSE akışı (`vehicle:updated`, `rental:*`, `fleet:updated`, `zones:updated`, `ops:event`) |
+| `POST` | `/api/auth/register` & `/login` | Açık | Kayıt, giriş ve JWT üretimi (rate-limited) |
+| `GET` | `/api/araclar/konum` & `/yakin` | Açık | Güncel araç konumları ve PostGIS KNN en yakın araçlar |
+| `GET` | `/api/araclar/isi-haritasi` | Açık | Talep yoğunluğu ısı haritası noktaları |
+| `GET` | `/api/araclar/:id/rota` & `/tahmin` | Açık | Kronolojik GPS sürüş rotası (`Polyline`) ve hedef ücret tahmini |
+| `POST`/`DELETE` | `/api/araclar/:id/rezerve` | JWT | 10 dakikalık araç rezervasyonu oluşturma / iptal etme |
+| `GET` | `/api/bolgeler` & `/kontrol` | Açık | GeoJSON geofence poligonları ve `ST_Contains` park/hız kontrolü |
+| `POST` | `/api/kiralamalar/baslat` & `/bitir` | JWT | Atomik kiralama başlatma ve geofence/cüzdan kontrollü bitirme |
+| `GET`/`POST` | `/api/cuzdan` & `/yukle` | JWT | Sanal cüzdan bakiyesi, işlem geçmişi ve bakiye yükleme |
+| `GET`/`POST`/`PATCH`/`DELETE` | `/api/admin/bolgeler` | Admin | Dinamik PostGIS geofence poligon yönetimi |
+| `GET`/`POST`/`PATCH` | `/api/admin/servis` | Admin | Yetkili servis ekipleri rehberi & bakım talepleri yaşam döngüsü |
+| `GET` | `/api/admin/analitik` & `/rapor` | Admin | Günlük gelir/kullanım analitiği ve CSV/JSON rapor indirme |
+| `GET`/`POST` | `/api/admin/simulasyon` | Admin | Aç/kapa canlı demo trafiği ve son olaylar |
+| `GET` | `/api/admin/audit` | Admin | Kalıcı PostgreSQL operasyon denetim kayıtları |
 
-## 🧪 Testler
+## 🧪 Testler & Kod Kalitesi
 
 ```bash
-npm test
+npm run lint              # ESLint 9 kontrolleri (backend + frontend ES modules + tests)
+npm test                  # 58 birim ve mock API testi (harici DB gerektirmez)
+npm run test:integration  # Gerçek PostgreSQL 16 + PostGIS 3.4 E2E entegrasyon testi
 ```
-
-Node.js'in yerleşik `node:test` modülü ile **46 birim ve entegrasyon testi** (Auth/RBAC, Geofencing, Telemetri/SSE, Cüzdan/Admin, Servis Merkezi, Rota Geçmişi, Demo Simülasyon ve doğrulama) harici veritabanı gerektirmeden çalışır.
 
 ## 📄 Lisans
 

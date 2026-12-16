@@ -1,4 +1,3 @@
-/* global $ */
 import { state, cleanModelName, clearBoxError, showBoxError } from './state.js';
 import { apiFetch } from './api.js';
 import { openAuthModal } from './auth.js';
