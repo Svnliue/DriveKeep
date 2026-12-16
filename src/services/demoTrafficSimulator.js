@@ -138,48 +138,68 @@ function createDemoTrafficSimulator({
       return { action: 'noop', reason: 'spot_not_parkable' };
     }
 
-    const updated = await db.query(
-      `UPDATE public.kiralama
-       SET bitis_zamani = CURRENT_TIMESTAMP
-       WHERE kiralama_id = $1 AND bitis_zamani IS NULL
-       RETURNING kiralama_id, arac_id, kullanici_id, toplam_ucret`,
-      [Number(rental.kiralama_id)]
-    );
+    const client =
+      typeof db.getClient === 'function'
+        ? await db.getClient()
+        : { query: db.query.bind(db), release() {} };
 
-    if (updated.rows.length === 0) {
-      return { action: 'noop', reason: 'already_ended' };
-    }
+    let ended = null;
+    let feeNumeric = 0;
 
-    const ended = updated.rows[0];
+    try {
+      await client.query('BEGIN');
 
-    await db.query(
-      `INSERT INTO public.konumtakip (arac_id, geometri)
-       VALUES ($1, public.ST_SetSRID(public.ST_MakePoint($2, $3), 4326))`,
-      [Number(ended.arac_id), validSpot.lon, validSpot.lat]
-    );
-
-    const feeNumeric =
-      ended.toplam_ucret !== null && ended.toplam_ucret !== undefined
-        ? Number(ended.toplam_ucret)
-        : 0;
-
-    if (feeNumeric > 0 && ended.kullanici_id) {
-      await db.query(
-        `UPDATE public.kullanici
-         SET bakiye = GREATEST(0, bakiye - $1)
-         WHERE kullanici_id = $2`,
-        [feeNumeric, Number(ended.kullanici_id)]
+      const updated = await client.query(
+        `UPDATE public.kiralama
+         SET bitis_zamani = CURRENT_TIMESTAMP
+         WHERE kiralama_id = $1 AND bitis_zamani IS NULL
+         RETURNING kiralama_id, arac_id, kullanici_id, toplam_ucret`,
+        [Number(rental.kiralama_id)]
       );
-      await db.query(
-        `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
-         VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
-        [
-          Number(ended.kullanici_id),
-          Number(ended.kiralama_id),
-          feeNumeric,
-          `Kiralama #${ended.kiralama_id} sürüş ücreti`,
-        ]
+
+      if (updated.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return { action: 'noop', reason: 'already_ended' };
+      }
+
+      ended = updated.rows[0];
+
+      await client.query(
+        `INSERT INTO public.konumtakip (arac_id, geometri)
+         VALUES ($1, public.ST_SetSRID(public.ST_MakePoint($2, $3), 4326))`,
+        [Number(ended.arac_id), validSpot.lon, validSpot.lat]
       );
+
+      feeNumeric =
+        ended.toplam_ucret !== null && ended.toplam_ucret !== undefined
+          ? Number(ended.toplam_ucret)
+          : 0;
+
+      if (feeNumeric > 0 && ended.kullanici_id) {
+        await client.query(
+          `UPDATE public.kullanici
+           SET bakiye = GREATEST(0, bakiye - $1)
+           WHERE kullanici_id = $2`,
+          [feeNumeric, Number(ended.kullanici_id)]
+        );
+        await client.query(
+          `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
+           VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
+          [
+            Number(ended.kullanici_id),
+            Number(ended.kiralama_id),
+            feeNumeric,
+            `Kiralama #${ended.kiralama_id} sürüş ücreti`,
+          ]
+        );
+      }
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
     }
 
     if (realtimeHub) {
