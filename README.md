@@ -101,7 +101,7 @@ Tüm şemalar ve etkileşimli test ekranı **`/api/docs`** (`/api/openapi.json`)
 | Metot | Uç Nokta | Yetki | Açıklama |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Açık | Sunucu, DB, SSE istemci sayısı ve demo trafik durumu |
-| `GET` | `/api/docs` / `/api/openapi.json` | Açık | OpenAPI 3.0.3 Swagger UI & JSON şeması |
+| `GET` | `/api/docs` / `/api/openapi.json` | Admin | OpenAPI 3.0.3 Swagger UI & JSON şeması (yalnızca yetkili operatör) |
 | `GET` | `/api/stream` | Açık | Gerçek zamanlı SSE akışı (`vehicle:updated`, `rental:*`, `fleet:updated`, `zones:updated`, `ops:event`) |
 | `POST` | `/api/auth/register` & `/login` | Açık | Kayıt, giriş ve JWT üretimi (rate-limited) |
 | `GET` | `/api/araclar/konum` & `/yakin` | Açık | Güncel araç konumları ve PostGIS KNN en yakın araçlar |

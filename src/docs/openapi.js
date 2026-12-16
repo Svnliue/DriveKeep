@@ -347,24 +347,81 @@ function renderSwaggerHtml() {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DriveKeep API Dokümantasyonu (OpenAPI 3.0)</title>
+  <title>DriveKeep API Dokümantasyonu (Admin)</title>
   <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
   <style>
-    body { margin: 0; background: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f8fafc; color: #0f172a; font-family: system-ui, -apple-system, sans-serif; }
     .topbar { display: none; }
+    .dk-guard {
+      max-width: 460px;
+      margin: 96px auto;
+      padding: 28px 30px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+      text-align: center;
+    }
+    .dk-guard h1 { font-size: 1.15rem; margin: 0 0 10px; }
+    .dk-guard p { font-size: 0.9rem; color: #475569; margin: 0 0 20px; line-height: 1.5; }
+    .dk-guard a {
+      display: inline-block;
+      padding: 9px 18px;
+      border-radius: 10px;
+      background: #059669;
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
   </style>
 </head>
 <body>
   <div id="swagger-ui"></div>
   <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
   <script>
-    window.onload = function () {
-      window.SwaggerUIBundle({
-        url: '/api/openapi.json',
-        dom_id: '#swagger-ui',
-        deepLinking: true,
-        persistAuthorization: true,
-      });
+    window.onload = async function () {
+      var container = document.getElementById('swagger-ui');
+      var token = localStorage.getItem('drivekeep_token');
+
+      function showDenied(title, msg) {
+        container.innerHTML =
+          '<div class="dk-guard">' +
+            '<h1>' + title + '</h1>' +
+            '<p>' + msg + '</p>' +
+            '<a href="/">Ana Sayfaya Dön</a>' +
+          '</div>';
+      }
+
+      if (!token) {
+        showDenied('Yetkisiz Erişim (401)', 'API dokümantasyonu yalnızca giriş yapmış Admin (Operatör) hesapları tarafından görüntülenebilir.');
+        return;
+      }
+
+      try {
+        var res = await fetch('/api/openapi.json', {
+          headers: { Authorization: 'Bearer ' + token },
+        });
+        if (!res.ok) {
+          showDenied('Erişim Engellendi (' + res.status + ')', 'Bu sayfa yalnızca Admin rolüne sahip yetkili operatörlere açıktır.');
+          return;
+        }
+        var spec = await res.json();
+        window.SwaggerUIBundle({
+          spec: spec,
+          dom_id: '#swagger-ui',
+          deepLinking: true,
+          persistAuthorization: true,
+          requestInterceptor: function (req) {
+            if (!req.headers.Authorization) {
+              req.headers.Authorization = 'Bearer ' + token;
+            }
+            return req;
+          },
+        });
+      } catch {
+        showDenied('Bağlantı Hatası', 'OpenAPI şeması yüklenirken sunucuya ulaşılamadı.');
+      }
     };
   </script>
 </body>
