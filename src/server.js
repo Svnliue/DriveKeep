@@ -38,6 +38,9 @@ async function shutdown(signal) {
   realtimeHub.closeAll();
   server.close(async () => {
     try {
+      if (app.locals.opsEventLog && typeof app.locals.opsEventLog.flush === 'function') {
+        await app.locals.opsEventLog.flush();
+      }
       await db.close();
     } catch (err) {
       console.error('Veritabanı havuzu kapatılırken hata:', err.message);

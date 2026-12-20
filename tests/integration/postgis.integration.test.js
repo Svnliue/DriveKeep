@@ -135,7 +135,7 @@ describe('Real PostgreSQL + PostGIS E2E Integration Suite', () => {
     assert.ok(Number(afterWallet.bakiye) < Number(beforeWallet.bakiye));
 
     // 6. Verify vehicle returned to 'bos' and audit log persisted in PostgreSQL
-    await new Promise((r) => setTimeout(r, 80));
+    await app.locals.opsEventLog.flush();
     const vehicleRow = await db.query('SELECT durum FROM public.arac WHERE arac_id = $1', [
       rentable.arac_id,
     ]);

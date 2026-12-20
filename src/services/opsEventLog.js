@@ -6,6 +6,7 @@ function normalizeLevel(level) {
 
 function createOpsEventLog({ db = null, realtimeHub = null, maxItems = 40 } = {}) {
   const events = [];
+  const pendingWrites = new Set();
   let seq = 0;
 
   function record(type, level, message, meta = {}) {
@@ -30,13 +31,19 @@ function createOpsEventLog({ db = null, realtimeHub = null, maxItems = 40 } = {}
     }
 
     if (db && typeof db.query === 'function') {
-      db.query(
-        `INSERT INTO public.operasyon_loglari (olay_tipi, seviye, mesaj, meta, olusturma_zamani)
-         VALUES ($1, $2, $3, $4::jsonb, $5)`,
-        [entry.type, entry.level, entry.message, JSON.stringify(entry.meta), timestamp]
-      ).catch(() => {
-        // Non-blocking audit persistence: never break primary business request
-      });
+      const writePromise = db
+        .query(
+          `INSERT INTO public.operasyon_loglari (olay_tipi, seviye, mesaj, meta, olusturma_zamani)
+           VALUES ($1, $2, $3, $4::jsonb, $5)`,
+          [entry.type, entry.level, entry.message, JSON.stringify(entry.meta), timestamp]
+        )
+        .catch(() => {
+          // Non-blocking audit persistence: never break primary business request
+        })
+        .finally(() => {
+          pendingWrites.delete(writePromise);
+        });
+      pendingWrites.add(writePromise);
     }
 
     return entry;
@@ -116,6 +123,12 @@ function createOpsEventLog({ db = null, realtimeHub = null, maxItems = 40 } = {}
     return level ? events.filter((e) => e.level === level).slice(0, limit) : events.slice(0, limit);
   }
 
+  async function flush() {
+    while (pendingWrites.size > 0) {
+      await Promise.allSettled(Array.from(pendingWrites));
+    }
+  }
+
   function list() {
     return events.slice();
   }
@@ -127,6 +140,7 @@ function createOpsEventLog({ db = null, realtimeHub = null, maxItems = 40 } = {}
   return {
     record,
     hydrate,
+    flush,
     list,
     listPersistent,
     clear,
