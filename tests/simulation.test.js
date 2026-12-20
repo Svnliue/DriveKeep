@@ -253,7 +253,7 @@ describe('Admin Simulation Control Endpoints (/api/admin/simulasyon)', () => {
 
     const logA = createOpsEventLog({ db: mockDb });
     logA.record('geofence:blocked', 'warning', 'Yasak park engeli', { aracId: 5 });
-    await new Promise((r) => setTimeout(r, 10));
+    await logA.flush();
     assert.equal(persisted.length, 1);
 
     const logB = createOpsEventLog({ db: mockDb });
