@@ -6,6 +6,9 @@ import {
   setAuthModalMode,
   restoreSession,
   submitAuthForm,
+  openProfileModal,
+  submitProfileUpdate,
+  submitPasswordChange,
   logoutUser,
 } from './modules/auth.js';
 import {
@@ -36,7 +39,7 @@ import {
   cancelVehicleReservation,
   loadDashboardData,
 } from './modules/rentals.js';
-import { loadWalletData, topUpWallet } from './modules/wallet.js';
+import { loadWalletData, topUpWallet, redeemPromoCode } from './modules/wallet.js';
 import {
   setAdminRefreshHook,
   loadAdminPanel,
@@ -48,6 +51,7 @@ import {
   openServiceTicketModal,
   submitServiceTicket,
   submitAddVehicle,
+  submitNewCoupon,
 } from './modules/admin.js';
 import { initRealtimeStream, reconnectRealtimeStream } from './modules/sse.js';
 import { showToast } from './modules/toast.js';
@@ -187,7 +191,7 @@ function initEventListeners() {
     });
   }
 
-  // Sanal Cüzdan
+  // Sanal Cüzdan & Promosyon Kodu
   document.getElementById('open-wallet-btn').addEventListener('click', () => {
     loadWalletData();
     $('#walletModal').modal('show');
@@ -201,7 +205,22 @@ function initEventListeners() {
     topUpWallet(Number(document.getElementById('wallet-custom-amount').value));
   });
 
-  // Admin Filo, Servis, Bölge Çizim, Analitik & Demo Trafik
+  const walletCouponBtn = document.getElementById('wallet-coupon-btn');
+  if (walletCouponBtn) {
+    walletCouponBtn.addEventListener('click', () => {
+      redeemPromoCode(document.getElementById('wallet-coupon-code').value);
+    });
+  }
+
+  // Profil & Şifre Ayarları
+  const openProfileBtn = document.getElementById('open-profile-btn');
+  if (openProfileBtn) openProfileBtn.addEventListener('click', openProfileModal);
+  const saveProfileBtn = document.getElementById('save-profile-btn');
+  if (saveProfileBtn) saveProfileBtn.addEventListener('click', submitProfileUpdate);
+  const savePasswordBtn = document.getElementById('save-password-btn');
+  if (savePasswordBtn) savePasswordBtn.addEventListener('click', submitPasswordChange);
+
+  // Admin Filo, Servis, Bölge Çizim, Analitik, Tarife/Kupon/Üye & Demo Trafik
   document.getElementById('open-add-vehicle-btn').addEventListener('click', () => {
     clearBoxError('add-vehicle-error');
     document.getElementById('new-vehicle-model').value = '';
@@ -214,13 +233,17 @@ function initEventListeners() {
 
   document.getElementById('submit-add-vehicle-btn').addEventListener('click', submitAddVehicle);
 
+  const createCouponBtn = document.getElementById('create-coupon-btn');
+  if (createCouponBtn) createCouponBtn.addEventListener('click', submitNewCoupon);
+
   document.querySelectorAll('.dk-admin-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       const target = tab.getAttribute('data-admin-tab');
+      if (!target) return;
       document.querySelectorAll('.dk-admin-tab').forEach((t) =>
         t.classList.toggle('is-active', t === tab)
       );
-      ['fleet', 'service', 'zones', 'ops', 'analytics'].forEach((name) => {
+      ['fleet', 'service', 'zones', 'ops', 'analytics', 'manage'].forEach((name) => {
         const panel = document.getElementById(`admin-tab-${name}`);
         if (panel) panel.classList.toggle('d-none', name !== target);
       });
