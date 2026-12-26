@@ -27,7 +27,7 @@ function createOpsEventLog({ db = null, realtimeHub = null, maxItems = 40 } = {}
     }
 
     if (realtimeHub) {
-      realtimeHub.broadcast('ops:event', entry);
+      realtimeHub.broadcast('ops:event', entry, { roles: ['admin'] });
     }
 
     if (db && typeof db.query === 'function') {

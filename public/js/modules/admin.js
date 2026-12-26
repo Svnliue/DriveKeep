@@ -7,8 +7,10 @@ import {
 } from './state.js';
 import { apiFetch } from './api.js';
 import { loadGeofenceZones } from './map.js';
+import { showToast } from './toast.js';
 
 let fleetRefreshHook = null;
+let activeAuditLevel = '';
 
 export function setAdminRefreshHook(fn) {
   fleetRefreshHook = fn;
@@ -17,6 +19,27 @@ export function setAdminRefreshHook(fn) {
 async function triggerFleetRefresh() {
   if (fleetRefreshHook) {
     await fleetRefreshHook();
+  }
+}
+
+export async function loadAuditLogs(level = activeAuditLevel) {
+  if (!state.currentUser || state.currentUser.rol !== 'admin') return;
+  activeAuditLevel = level || '';
+  document.querySelectorAll('.dk-audit-filter').forEach((btn) => {
+    btn.classList.toggle('is-active', (btn.getAttribute('data-audit-level') || '') === activeAuditLevel);
+  });
+
+  try {
+    const query = activeAuditLevel
+      ? `/admin/audit?limit=60&level=${encodeURIComponent(activeAuditLevel)}`
+      : '/admin/audit?limit=60';
+    const res = await apiFetch(query);
+    if (!res.ok) return;
+    const data = await res.json();
+    state.cachedOpsEvents = Array.isArray(data.events) ? data.events : [];
+    renderOpsEventFeed(state.cachedOpsEvents);
+  } catch (err) {
+    console.error('Audit logları alınamadı:', err);
   }
 }
 
@@ -38,6 +61,8 @@ export async function loadAdminPanel() {
       const summary = await summaryRes.json();
       document.getElementById('kpi-total').textContent = summary.toplam_arac;
       document.getElementById('kpi-available').textContent = summary.musait_arac;
+      const reservedEl = document.getElementById('kpi-reserved');
+      if (reservedEl) reservedEl.textContent = summary.rezerve_arac ?? 0;
       document.getElementById('kpi-rented').textContent = summary.kiradaki_arac;
       document.getElementById('kpi-maintenance').textContent = summary.bakimdaki_arac;
       document.getElementById('kpi-revenue').textContent = summary.toplam_gelir_tl;
@@ -108,8 +133,12 @@ export async function loadAdminPanel() {
     if (simRes.ok) {
       const simData = await simRes.json();
       renderSimulationStatus(Boolean(simData.active), simData.intervalMs);
-      state.cachedOpsEvents = Array.isArray(simData.events) ? simData.events : [];
-      renderOpsEventFeed(state.cachedOpsEvents);
+      if (activeAuditLevel) {
+        await loadAuditLogs(activeAuditLevel);
+      } else {
+        state.cachedOpsEvents = Array.isArray(simData.events) ? simData.events : [];
+        renderOpsEventFeed(state.cachedOpsEvents);
+      }
     }
 
     if (zonesRes.ok) {
@@ -291,20 +320,36 @@ function renderAdminZones(zones) {
 }
 
 async function adminToggleZone(bolgeId, aktif) {
-  const res = await apiFetch(`/admin/bolgeler/${bolgeId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ aktif }),
-  });
-  if (res.ok) {
+  try {
+    const res = await apiFetch(`/admin/bolgeler/${bolgeId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aktif }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.message || 'Bölge durumu güncellenemedi.', 'warning');
+      return;
+    }
+    showToast(data.message || 'Bölge güncellendi.', 'success');
     await Promise.all([loadGeofenceZones(), loadAdminPanel()]);
+  } catch {
+    showToast('Sunucuya bağlanılamadı.', 'danger');
   }
 }
 
 async function adminDeleteZone(bolgeId) {
-  const res = await apiFetch(`/admin/bolgeler/${bolgeId}`, { method: 'DELETE' });
-  if (res.ok) {
+  try {
+    const res = await apiFetch(`/admin/bolgeler/${bolgeId}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.message || 'Bölge silinemedi.', 'warning');
+      return;
+    }
+    showToast(data.message || 'Geofence bölgesi silindi.', 'info');
     await Promise.all([loadGeofenceZones(), loadAdminPanel()]);
+  } catch {
+    showToast('Sunucuya bağlanılamadı.', 'danger');
   }
 }
 
@@ -628,30 +673,60 @@ export async function submitServiceTicket() {
 }
 
 async function updateServiceTicketStatus(talepId, durum, sarjEt) {
-  const res = await apiFetch(`/admin/servis/talepler/${talepId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ durum, sarjEt }),
-  });
-  if (res.ok) await triggerFleetRefresh();
+  try {
+    const res = await apiFetch(`/admin/servis/talepler/${talepId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ durum, sarjEt }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.message || 'Servis talebi güncellenemedi.', 'warning');
+      return;
+    }
+    showToast(data.message || 'Servis talebi güncellendi.', 'success');
+    await triggerFleetRefresh();
+  } catch {
+    showToast('Sunucuya bağlanılamadı.', 'danger');
+  }
 }
 
 async function adminChargeVehicle(aracId) {
-  const res = await apiFetch(`/admin/araclar/${aracId}/sarj`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bataryaSeviyesi: 100 }),
-  });
-  if (res.ok) await triggerFleetRefresh();
+  try {
+    const res = await apiFetch(`/admin/araclar/${aracId}/sarj`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bataryaSeviyesi: 100 }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.message || 'Araç şarj edilemedi.', 'warning');
+      return;
+    }
+    showToast(data.message || 'Batarya %100 seviyesine getirildi.', 'success');
+    await triggerFleetRefresh();
+  } catch {
+    showToast('Sunucuya bağlanılamadı.', 'danger');
+  }
 }
 
 async function adminSetVehicleStatus(aracId, durum) {
-  const res = await apiFetch(`/admin/araclar/${aracId}/durum`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ durum }),
-  });
-  if (res.ok) await triggerFleetRefresh();
+  try {
+    const res = await apiFetch(`/admin/araclar/${aracId}/durum`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ durum }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.message || 'Araç durumu değiştirilemedi.', 'warning');
+      return;
+    }
+    showToast(data.message || 'Araç durumu güncellendi.', 'success');
+    await triggerFleetRefresh();
+  } catch {
+    showToast('Sunucuya bağlanılamadı.', 'danger');
+  }
 }
 
 export async function submitAddVehicle() {

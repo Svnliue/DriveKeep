@@ -2,6 +2,7 @@ import { state, cleanModelName, clearBoxError, showBoxError } from './state.js';
 import { apiFetch } from './api.js';
 import { openAuthModal } from './auth.js';
 import { focusVehicleOnMap, showVehicleRoute } from './map.js';
+import { showToast } from './toast.js';
 
 export function openRentalModal(aracId) {
   if (!state.currentUser) {
@@ -130,12 +131,13 @@ export async function reserveVehicle(aracId, onChanged) {
     const res = await apiFetch(`/araclar/${aracId}/rezerve`, { method: 'POST' });
     const data = await res.json();
     if (!res.ok) {
-      alert(data.message || 'Araç rezerve edilemedi.');
+      showToast(data.message || 'Araç rezerve edilemedi.', 'warning');
       return;
     }
+    showToast(data.message || 'Araç 10 dakika boyunca sizin için ayrıldı.', 'success');
     if (onChanged) await onChanged();
   } catch {
-    alert('Sunucuya bağlanılamadı.');
+    showToast('Sunucuya bağlanılamadı.', 'danger');
   }
 }
 
@@ -145,12 +147,13 @@ export async function cancelVehicleReservation(aracId, onChanged) {
     const res = await apiFetch(`/araclar/${aracId}/rezerve`, { method: 'DELETE' });
     const data = await res.json();
     if (!res.ok) {
-      alert(data.message || 'Rezervasyon iptal edilemedi.');
+      showToast(data.message || 'Rezervasyon iptal edilemedi.', 'warning');
       return;
     }
+    showToast(data.message || 'Rezervasyon iptal edildi.', 'info');
     if (onChanged) await onChanged();
   } catch {
-    alert('Sunucuya bağlanılamadı.');
+    showToast('Sunucuya bağlanılamadı.', 'danger');
   }
 }
 

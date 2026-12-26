@@ -256,6 +256,10 @@
             <div class="dk-kpi-value dk-kpi-value--brand" id="kpi-available">0</div>
           </div>
           <div class="dk-kpi-box">
+            <div class="dk-kpi-label">Rezerve</div>
+            <div class="dk-kpi-value dk-kpi-value--warn" id="kpi-reserved">0</div>
+          </div>
+          <div class="dk-kpi-box">
             <div class="dk-kpi-label">Kirada</div>
             <div class="dk-kpi-value dk-kpi-value--sky" id="kpi-rented">0</div>
           </div>
@@ -355,7 +359,16 @@
           </label>
         </div>
 
-        <div class="small font-weight-bold text-muted text-uppercase mb-2">Canlı Operasyon Akışı (SSE)</div>
+        <div class="d-flex align-items-center justify-content-between flex-wrap mb-2" style="gap: 8px;">
+          <div class="small font-weight-bold text-muted text-uppercase">Canlı Operasyon Akışı &amp; Kalıcı Audit Kayıtları</div>
+          <div class="dk-admin-tabs" role="group" aria-label="Audit seviye filtresi">
+            <button type="button" class="dk-admin-tab dk-audit-filter is-active" data-audit-level="">Tümü</button>
+            <button type="button" class="dk-admin-tab dk-audit-filter" data-audit-level="info">Bilgi</button>
+            <button type="button" class="dk-admin-tab dk-audit-filter" data-audit-level="success">Başarılı</button>
+            <button type="button" class="dk-admin-tab dk-audit-filter" data-audit-level="warning">Uyarı</button>
+            <button type="button" class="dk-admin-tab dk-audit-filter" data-audit-level="danger">Kritik</button>
+          </div>
+        </div>
         <div id="ops-event-feed" class="dk-ops-feed">
           <div class="dk-empty">Henüz canlı operasyon olayı kaydedilmedi.</div>
         </div>

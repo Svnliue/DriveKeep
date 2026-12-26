@@ -4,6 +4,51 @@ const { parsePositiveInt, parseCoordinates } = require('../utils/validation');
 
 const ALLOWED_ZONE_TYPES = new Set(['hizmet_alani', 'yasak_park', 'dusuk_hiz']);
 
+function segmentsIntersect(p1, p2, q1, q2) {
+  const orient = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const onSegment = (a, b, c) =>
+    Math.min(a[0], b[0]) <= c[0] &&
+    c[0] <= Math.max(a[0], b[0]) &&
+    Math.min(a[1], b[1]) <= c[1] &&
+    c[1] <= Math.max(a[1], b[1]);
+
+  const o1 = orient(p1, p2, q1);
+  const o2 = orient(p1, p2, q2);
+  const o3 = orient(q1, q2, p1);
+  const o4 = orient(q1, q2, p2);
+
+  if (((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0))) {
+    return true;
+  }
+  if (o1 === 0 && onSegment(p1, p2, q1)) return true;
+  if (o2 === 0 && onSegment(p1, p2, q2)) return true;
+  if (o3 === 0 && onSegment(q1, q2, p1)) return true;
+  if (o4 === 0 && onSegment(q1, q2, p2)) return true;
+  return false;
+}
+
+function hasSelfIntersection(ring) {
+  const edgeCount = ring.length - 1;
+  for (let i = 0; i < edgeCount; i += 1) {
+    for (let j = i + 1; j < edgeCount; j += 1) {
+      // Skip adjacent edges (including wrap-around between first and last edge)
+      if (j === i + 1 || (i === 0 && j === edgeCount - 1)) continue;
+      if (segmentsIntersect(ring[i], ring[i + 1], ring[j], ring[j + 1])) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function computeRingArea(ring) {
+  let sum = 0;
+  for (let i = 0; i < ring.length - 1; i += 1) {
+    sum += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+  }
+  return Math.abs(sum) / 2;
+}
+
 function normalizePolygonGeoJson(rawPoints) {
   if (!Array.isArray(rawPoints) || rawPoints.length < 3 || rawPoints.length > 100) {
     return null;
@@ -23,8 +68,14 @@ function normalizePolygonGeoJson(rawPoints) {
     }
     const parsed = parseCoordinates(lat, lon);
     if (!parsed) return null;
-    ring.push([Number(parsed.lon.toFixed(6)), Number(parsed.lat.toFixed(6))]);
+    const coord = [Number(parsed.lon.toFixed(6)), Number(parsed.lat.toFixed(6))];
+    const prev = ring[ring.length - 1];
+    if (!prev || prev[0] !== coord[0] || prev[1] !== coord[1]) {
+      ring.push(coord);
+    }
   }
+
+  if (ring.length < 3) return null;
 
   const first = ring[0];
   const last = ring[ring.length - 1];
@@ -33,6 +84,10 @@ function normalizePolygonGeoJson(rawPoints) {
   }
 
   if (ring.length < 4) return null;
+  // Reject degenerate/collinear polygons (~< 10 m^2) or self-intersecting rings
+  if (computeRingArea(ring) < 1e-10 || hasSelfIntersection(ring)) {
+    return null;
+  }
 
   return {
     type: 'Polygon',

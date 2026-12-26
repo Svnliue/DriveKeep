@@ -1,4 +1,5 @@
 import { AMASYA_LAT, AMASYA_LON, state, clearBoxError } from './modules/state.js';
+import { setUnauthorizedHandler } from './modules/api.js';
 import {
   initDarkMode,
   openAuthModal,
@@ -36,6 +37,7 @@ import { loadWalletData, topUpWallet } from './modules/wallet.js';
 import {
   setAdminRefreshHook,
   loadAdminPanel,
+  loadAuditLogs,
   exportAnalyticsReport,
   renderSimulationStatus,
   prependOpsEvent,
@@ -44,7 +46,8 @@ import {
   submitServiceTicket,
   submitAddVehicle,
 } from './modules/admin.js';
-import { initRealtimeStream } from './modules/sse.js';
+import { initRealtimeStream, reconnectRealtimeStream } from './modules/sse.js';
+import { showToast } from './modules/toast.js';
 
 async function refreshAll() {
   await Promise.all([
@@ -55,14 +58,29 @@ async function refreshAll() {
   ]);
 }
 
+async function handleAuthenticated() {
+  reconnectRealtimeStream();
+  await refreshAll();
+}
+
+async function handleLoggedOut() {
+  map.closePopup();
+  cancelZoneDrawing();
+  clearVehicleRoute();
+  const cutoffBanner = document.getElementById('dk-balance-cutoff-alert');
+  if (cutoffBanner) cutoffBanner.remove();
+  reconnectRealtimeStream();
+  await Promise.all([loadVehicleMarkers(), loadDashboardData()]);
+}
+
 function initEventListeners() {
   // Kimlik Doğrulama
   document.getElementById('open-login-btn').addEventListener('click', () => openAuthModal('login'));
   document.getElementById('open-register-btn').addEventListener('click', () => openAuthModal('register'));
   document.getElementById('tab-login-btn').addEventListener('click', () => setAuthModalMode('login'));
   document.getElementById('tab-register-btn').addEventListener('click', () => setAuthModalMode('register'));
-  document.getElementById('auth-submit-btn').addEventListener('click', () => submitAuthForm(refreshAll));
-  document.getElementById('logout-btn').addEventListener('click', () => logoutUser(loadDashboardData));
+  document.getElementById('auth-submit-btn').addEventListener('click', () => submitAuthForm(handleAuthenticated));
+  document.getElementById('logout-btn').addEventListener('click', () => logoutUser(handleLoggedOut));
 
   document.getElementById('fill-demo-user').addEventListener('click', () => {
     document.getElementById('login-email').value = 'ayse.yilmaz@example.com';
@@ -199,6 +217,12 @@ function initEventListeners() {
     });
   });
 
+  document.querySelectorAll('.dk-audit-filter').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      loadAuditLogs(btn.getAttribute('data-audit-level') || '');
+    });
+  });
+
   document.getElementById('open-service-ticket-btn').addEventListener('click', () =>
     openServiceTicketModal()
   );
@@ -228,8 +252,9 @@ function initEventListeners() {
   }
 }
 
-function showBalanceCutoffBanner(payload) {
-  if (!payload || payload.reason !== 'balance_exhausted') return;
+function showAutoEndBanner(payload) {
+  if (!payload) return;
+  if (payload.reason !== 'balance_exhausted' && payload.reason !== 'battery_depleted') return;
   if (!state.currentUser) return;
   const isOwner = Number(payload.kullaniciId) === Number(state.currentUser.kullaniciId);
   if (!isOwner) return;
@@ -242,11 +267,14 @@ function showBalanceCutoffBanner(payload) {
 
   const banner = document.createElement('div');
   banner.id = 'dk-balance-cutoff-alert';
-  banner.className = 'alert alert-warning d-flex align-items-center justify-content-between mb-3';
+  banner.className = `alert ${payload.reason === 'battery_depleted' ? 'alert-danger' : 'alert-warning'} d-flex align-items-center justify-content-between mb-3`;
   banner.setAttribute('role', 'alert');
 
   const text = document.createElement('span');
-  text.textContent = `Cüzdan bakiyeniz tükendiği için #${payload.kiralamaId} numaralı sürüşünüz otomatik olarak sonlandırıldı (${payload.toplamUcret || '0.00 TL'}).`;
+  text.textContent =
+    payload.reason === 'battery_depleted'
+      ? `Scooter bataryası %0 seviyesine ulaştığı için #${payload.kiralamaId} numaralı sürüşünüz otomatik sonlandırıldı (${payload.toplamUcret || '0.00 TL'}).`
+      : `Cüzdan bakiyeniz tükendiği için #${payload.kiralamaId} numaralı sürüşünüz otomatik olarak sonlandırıldı (${payload.toplamUcret || '0.00 TL'}).`;
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
@@ -262,6 +290,13 @@ function showBalanceCutoffBanner(payload) {
 
 async function bootstrap() {
   setAdminRefreshHook(refreshAll);
+  setUnauthorizedHandler(() => {
+    if (!state.currentUser) return;
+    logoutUser(handleLoggedOut);
+    showToast('Oturum süreniz doldu. Lütfen tekrar giriş yapın.', 'warning');
+    openAuthModal('login');
+  });
+
   initDarkMode();
   initMapClickHandler();
   initEventListeners();
@@ -276,7 +311,7 @@ async function bootstrap() {
       loadGeofenceZones();
       loadAdminPanel();
     },
-    onRentalEnded: showBalanceCutoffBanner,
+    onRentalEnded: showAutoEndBanner,
     onFleetRefresh: refreshAll,
   });
 

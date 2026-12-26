@@ -5,6 +5,7 @@ const helmet = require('helmet');
 
 const defaultDb = require('./config/db');
 const { createAuthMiddleware } = require('./middleware/auth');
+const { verifyToken } = require('./utils/auth');
 const { createRateLimiter, getClientIp } = require('./middleware/rateLimit');
 const { createRealtimeHub } = require('./services/realtimeHub');
 const { createOpsEventLog } = require('./services/opsEventLog');
@@ -43,6 +44,25 @@ function buildCorsOptions(env = process.env) {
   };
 }
 
+function resolveOptionalStreamUser(req, env) {
+  const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+  let rawToken = null;
+  if (authHeader.startsWith('Bearer ')) {
+    rawToken = authHeader.slice(7).trim();
+  } else if (typeof req.query.token === 'string' && req.query.token.trim()) {
+    rawToken = req.query.token.trim();
+  }
+  if (!rawToken) {
+    return { role: 'guest', userId: null };
+  }
+  try {
+    const decoded = verifyToken(rawToken, env);
+    return { role: decoded.rol || 'user', userId: decoded.kullaniciId };
+  } catch {
+    return { role: 'guest', userId: null };
+  }
+}
+
 function createApp({
   db = defaultDb,
   env = process.env,
@@ -54,6 +74,10 @@ function createApp({
   demoSimulator = null,
 } = {}) {
   const app = express();
+  const trustProxy = env.TRUST_PROXY === 'true';
+  if (trustProxy) {
+    app.set('trust proxy', 1);
+  }
   const auth = createAuthMiddleware(env);
   const resolvedOpsLog = opsEventLog || createOpsEventLog({ db, realtimeHub });
   const resolvedDemoSim =
@@ -70,12 +94,14 @@ function createApp({
     windowMs: Number(env.AUTH_RATE_LIMIT_WINDOW_MS) || 60_000,
     max: Number(env.AUTH_RATE_LIMIT_MAX) || 20,
     message: 'Çok fazla giriş/kayıt denemesi yapıldı. Lütfen 1 dakika bekleyin.',
+    trustProxy,
     enabled: rateLimitEnabled,
   });
   const walletLimiter = createRateLimiter({
     windowMs: Number(env.WALLET_RATE_LIMIT_WINDOW_MS) || 60_000,
     max: Number(env.WALLET_RATE_LIMIT_MAX) || 15,
     message: 'Çok fazla cüzdan yükleme isteği gönderildi. Lütfen kısa süre bekleyin.',
+    trustProxy,
     enabled: rateLimitEnabled,
   });
 
@@ -123,9 +149,10 @@ function createApp({
     res.type('html').send(renderSwaggerHtml());
   });
 
-  // Real-time Server-Sent Events stream for live fleet updates (with per-IP cap)
+  // Real-time Server-Sent Events stream for live fleet updates (role-scoped + per-IP cap)
   app.get('/api/stream', (req, res) => {
-    realtimeHub.addClient(res, getClientIp(req));
+    const streamIdentity = resolveOptionalStreamUser(req, env);
+    realtimeHub.addClient(res, getClientIp(req, { trustProxy }), streamIdentity);
   });
 
   // Feature routers (with targeted brute-force & abuse rate limiting)

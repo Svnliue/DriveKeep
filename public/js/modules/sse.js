@@ -1,4 +1,8 @@
 import { API_URL } from './state.js';
+import { getAuthToken } from './api.js';
+
+let activeSource = null;
+let lastHandlers = null;
 
 function setLiveBadge(connected) {
   const badge = document.getElementById('live-status-badge');
@@ -9,16 +13,31 @@ function setLiveBadge(connected) {
     : '<span class="dk-live-dot"></span> Bağlanıyor';
 }
 
-export function initRealtimeStream({
-  onVehicleUpdated,
-  onOpsEvent,
-  onSimulationStatus,
-  onZonesUpdated,
-  onRentalEnded,
-  onFleetRefresh,
-}) {
+export function initRealtimeStream(handlers) {
   if (typeof EventSource === 'undefined') return null;
-  const source = new EventSource(`${API_URL}/stream`);
+  lastHandlers = handlers || lastHandlers || {};
+
+  if (activeSource) {
+    activeSource.close();
+    activeSource = null;
+  }
+
+  const token = getAuthToken();
+  const streamUrl = token
+    ? `${API_URL}/stream?token=${encodeURIComponent(token)}`
+    : `${API_URL}/stream`;
+  const source = new EventSource(streamUrl);
+  activeSource = source;
+
+  const {
+    onVehicleUpdated,
+    onOpsEvent,
+    onSimulationStatus,
+    onZonesUpdated,
+    onRentalEnded,
+    onRideAdvisory,
+    onFleetRefresh,
+  } = lastHandlers;
 
   source.addEventListener('connected', () => setLiveBadge(true));
   source.addEventListener('open', () => setLiveBadge(true));
@@ -55,6 +74,15 @@ export function initRealtimeStream({
     if (onZonesUpdated) onZonesUpdated();
   });
 
+  source.addEventListener('ride:advisory', (event) => {
+    try {
+      const payload = JSON.parse(event.data);
+      if (onRideAdvisory) onRideAdvisory(payload);
+    } catch {
+      // ignore parse error
+    }
+  });
+
   source.addEventListener('rental:started', () => onFleetRefresh && onFleetRefresh());
   source.addEventListener('rental:ended', (event) => {
     try {
@@ -68,4 +96,9 @@ export function initRealtimeStream({
   source.addEventListener('fleet:updated', () => onFleetRefresh && onFleetRefresh());
 
   return source;
+}
+
+export function reconnectRealtimeStream() {
+  if (!lastHandlers) return null;
+  return initRealtimeStream(lastHandlers);
 }
