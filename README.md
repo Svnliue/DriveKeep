@@ -4,17 +4,16 @@ Amasya şehir içi mikro-mobilite araçlarının (scooter ve bisiklet) **canlı 
 
 ## 🚀 Öne Çıkan Özellikler
 
-* **Kimlik Doğrulama, RBAC & Güvenlik (`JWT + scrypt`):** Kayıt, giriş, rol bazlı yetkilendirme (`user` / `admin`), brute-force korumalı **Rate Limiting** (`HTTP 429` + `Retry-After`) ve IP bazlı **SSE bağlantı limiti**.
-* **PostGIS Mekansal Analiz & Dinamik Geofence Editörü:**
+* **Kimlik Doğrulama, RBAC & Güvenlik (`JWT + scrypt`):** Kayıt, giriş, profil/şifre yönetimi (`/api/auth/profile`, `/password`), rol bazlı yetkilendirme (`user` / `admin`), kullanıcı askıya alma, `TRUST_PROXY` duyarlı **Rate Limiting** (`HTTP 429` + `Retry-After`) ve rol/kullanıcı kapsamlı **SSE akışı** (`ops:event` yalnızca admin'e, `ride:advisory` yalnızca ilgili sürücüye yayınlanır).
+* **PostGIS Mekansal Analiz, Mesafe Hesabı & Dinamik Geofence Editörü:**
   * `geometry(Point, 4326)` + GiST indeks + KNN (`<->`) + `ST_Distance` ile en yakın müsait araçlar gerçek metre mesafesiyle bulunur.
-  * `geometry(Polygon, 4326)` + `ST_Contains` ile **Hizmet Alanı (yeşil)**, **Düşük Hız Bölgesi (sarı)** ve **Yasak Park Alanı (kırmızı)** haritada çizilir; yasak bölgeye veya hizmet alanı dışına park engellenir (`HTTP 422`).
-  * Admin panelinden harita üzerine doğrudan tıklayarak yeni poligon çizilebilir, aktif/pasif yapılabilir veya silinebilir (`/api/admin/bolgeler`).
-* **10 Dakikalık Araç Rezervasyonu & Ücret Hesaplayıcı:** Kullanıcılar müsait araçları 10 dk kilitleyebilir (`rezerve` TTL); haritada hedef seçildiğinde araç pop-up'ında tahmini mesafe, süre ve ücret anlık hesaplanır (`/api/araclar/:id/rezerve`, `/api/araclar/:id/tahmin`).
-* **Gerçek Amasya Yol Ağı Simülasyonu, Rota Çizimi & SSE:** Aktif sürüşteki araçlar Amasya’nın gerçek cadde koridorları (`amasyaRoadGraph`) boyunca ilerler, sürüş moduna göre (`Eko`, `Standart`, `Spor`) batarya tüketir, tüm istemcilere SSE (`/api/stream`) ile yayınlanır ve sürüş izleri `Polyline` olarak haritada görüntülenir.
-* **Otomatik Bakım Kural Motoru & Servis İletişim Merkezi:** Bataryası %15 ve altına düşen scooterlar için otomatik kritik batarya servis talebi açılır; Admin **Servis & İletişim** sekmesinde yetkili ekipler rehberi (`tel:`, `mailto:`, kopyala) ve talep yaşam döngüsü yönetilir.
-* **Talep Isı Haritası, Analitik & Rapor Dışa Aktarma:** Haritada tek tıkla **Isı Haritası** katmanı açılabilir; Admin **Analitik & Rapor** sekmesinde günlük gelir, en çok kullanılan araçlar grafikleri ve UTF-8 BOM destekli **CSV / JSON rapor indirme** bulunur.
-* **Atomik İşlemler & Kalıcı Denetim Kaydı (`operasyon_loglari`):** Kiralama başlatma (Stored Procedure `FOR UPDATE`) ve bitirme (`BEGIN / FOR UPDATE / COMMIT / ROLLBACK`) tam ACID transaction ile çalışır; tüm kritik olaylar PostgreSQL’de kalıcı olarak saklanır (`/api/admin/audit`).
-* **OpenAPI 3.0 (`/api/docs`), Modüler ES Frontend, Docker & CI:** Native ES Modules frontend (`public/js/modules/`), etkileşimli Swagger UI, production `Dockerfile`, versiyonlu SQL migration (`npm run migrate`), ESLint + Prettier ve **58 birim + 2 gerçek PostGIS 16 E2E testi** (GitHub Actions CI).
+  * Sürüş bitiminde `ST_MakeLine` + `ST_Length(...::geography)` ile gerçek kat edilen **mesafe (m/km)** ve **ortalama hız (km/s)** hesaplanır.
+  * `geometry(Polygon, 4326)` + `ST_Contains` ile **Hizmet Alanı (yeşil)**, **Düşük Hız Bölgesi (sarı)** ve **Yasak Park Alanı (kırmızı)** haritada çizilir; kesişen/geçersiz poligonlar reddedilir, yasak bölgeye park engellenir (`HTTP 422`).
+* **Ön Ödemeli Cüzdan, Promosyon Kodları & Dinamik Tarife Yönetimi:** Kullanıcılar cüzdana bakiye yükleyebilir, tek seferlik promosyon kodları (`AMASYA50`, `HOSGELDIN25`) uygulayabilir; sürüş sırasında bakiye tükendiğinde veya batarya `%0` olduğunda sürüş otomatik sonlandırılır. Admin canlı olarak açılış/dakika tarifelerini ve kuponları yönetebilir.
+* **10 Dakikalık Araç Rezervasyonu, Canlı Sayaçlar & Sürüş İçi Uyarılar:** Kullanıcılar müsait araçları 10 dk kilitleyebilir (`rezerve` TTL), aktif sürüş ve rezervasyon sayaçları saniye bazlı akar; düşük hız bölgesine girildiğinde veya kalan bakiye 3 dakikanın altına indiğinde canlı uyarı şeridi gösterilir.
+* **Kullanıcı Değerlendirme & Otomatik Bakım Kural Motoru:** Sürüş bitiminde 1–5 yıldız puanlama ve arıza bildirimi (`POST /api/kiralamalar/:id/degerlendir`) doğrudan Admin Servis Merkezine kayıt açar; ayrıca bataryası `%15` ve altına düşen scooterlar için otomatik kritik servis talebi açılır ve sürüş bitiminde araç `bakim` durumuna alınır.
+* **Talep Isı Haritası, Analitik, Kalıcı Audit & Rapor Dışa Aktarma:** Haritada tek tıkla **Isı Haritası** katmanı, Admin panelinde seviye filtreli kalıcı PostgreSQL audit logları (`/api/admin/audit`), günlük gelir/araç kullanım grafikleri ve UTF-8 BOM destekli **CSV / JSON rapor indirme** bulunur.
+* **Admin-Only OpenAPI 3.0 (`/api/docs`), Modüler ES Frontend, Docker & CI:** Native ES Modules frontend (`public/js/modules/` + toast bildirimleri), Admin korumalı Swagger UI, production `Dockerfile`, versiyonlu SQL migrations (`001`–`004`), ESLint 10 + Prettier ve **71 birim + 2 gerçek PostGIS 16 E2E testi** (GitHub Actions CI).
 
 ## 🛠 Teknoloji Yığını
 
@@ -22,8 +21,8 @@ Amasya şehir içi mikro-mobilite araçlarının (scooter ve bisiklet) **canlı 
 | :--- | :--- |
 | **Frontend** | HTML5, CSS3 (Dark Mode), Native ES Modules (ES6+), Bootstrap 4.6, Leaflet 1.9, EventSource (SSE) |
 | **Backend** | Node.js (20+), Express 5, JWT (`jsonwebtoken`), `crypto.scrypt`, Helmet, CORS, Rate Limiter, OpenAPI 3.0 |
-| **Veritabanı** | PostgreSQL 16+, PostGIS 3.4 (Point & Polygon GiST Index, View, Stored Procedure, Triggers, SQL Migrations) |
-| **Kalite & DevOps** | Docker & Compose (full-stack profile), Node Test Runner (`node:test`), ESLint 9, Prettier, GitHub Actions CI |
+| **Veritabanı** | PostgreSQL 16+, PostGIS 3.4 (Point & Polygon GiST Index, `ST_Length`, View, Stored Procedure, Triggers, SQL Migrations) |
+| **Kalite & DevOps** | Docker & Compose (full-stack profile), Node Test Runner (`node:test`), ESLint 10, Prettier, GitHub Actions CI |
 
 ## 📁 Proje Yapısı
 
@@ -32,25 +31,25 @@ DriveKeep/
 ├── .github/workflows/ci.yml            # CI: ESLint + Node 20/22 birim testleri + gerçek PostGIS 16 E2E testi
 ├── db/
 │   ├── schema.sql                      # PostGIS tabloları, indeksler, view, stored procedure, triggerlar
-│   ├── seed.sql                        # Amasya filosu, geofence poligonları, rota izleri, ekipler ve demo hesaplar
-│   └── migrations/                     # Versiyonlu SQL migration dosyaları (npm run migrate)
+│   ├── seed.sql                        # Amasya filosu, geofence poligonları, rota izleri, kuponlar ve demo hesaplar
+│   └── migrations/                     # Versiyonlu idempotent SQL migration dosyaları (001–004, npm run migrate)
 ├── public/                             # İzole statik frontend
 │   ├── css/style.css
 │   ├── js/
 │   │   ├── main.js                     # Modüler ES giriş noktası
-│   │   └── modules/                    # state, api, auth, map, rentals, wallet, admin, sse
+│   │   └── modules/                    # state, api, auth, map, rentals, wallet, admin, sse, toast
 │   └── index.html
 ├── scripts/migrate.js                  # Idempotent veritabanı migration çalıştırıcısı
 ├── src/
 │   ├── config/db.js                    # .env tabanlı PostgreSQL havuzu
-│   ├── docs/openapi.js                 # OpenAPI 3.0.3 şeması ve Swagger UI (/api/docs)
+│   ├── docs/openapi.js                 # Admin korumalı OpenAPI 3.0.3 şeması ve Swagger UI (/api/docs)
 │   ├── middleware/                     # auth.js, rateLimit.js, errorHandler.js
 │   ├── routes/                         # admin, adminZones, analytics, auth, maintenance, rentals, service, telemetry, vehicles, wallet, zones
 │   ├── services/                       # alertAutomation, amasyaRoadGraph, demoTrafficSimulator, opsEventLog, realtimeHub, telemetrySimulator
 │   ├── utils/                          # auth, geofence, validation
 │   ├── app.js                          # Express uygulama fabrikası
-│   └── server.js                       # HTTP sunucu + simülatör + graceful shutdown
-├── tests/                              # 58 birim/API testi + tests/integration/ gerçek PostGIS E2E testi
+│   └── server.js                       # HTTP sunucu + simülatör + graceful shutdown (opsEventLog.flush)
+├── tests/                              # 71 birim/API testi + tests/integration/ gerçek PostGIS E2E testi
 ├── Dockerfile                          # Production Node 22 Alpine container imajı
 ├── docker-compose.yml                  # PostGIS + opsiyonel full-stack API servisi
 ├── eslint.config.js & .prettierrc      # Kod kalite ve biçimlendirme kuralları
@@ -85,14 +84,16 @@ npm run dev
 ```
 
 * Uygulama arayüzü: `http://localhost:3000`
-* Etkileşimli API Dokümantasyonu (Swagger UI): `http://localhost:3000/api/docs`
+* Etkileşimli API Dokümantasyonu (Swagger UI — Admin oturumu gerekir): `http://localhost:3000/api/docs`
 
-### Demo Hesaplar (`db/seed.sql`)
+### Demo Hesaplar & Kuponlar (`db/seed.sql`)
 
 | Rol | E-Posta | Şifre |
 | :--- | :--- | :--- |
 | **Admin (Operatör)** | `admin@drivekeep.local` | `Admin123!` |
 | **Kullanıcı** | `ayse.yilmaz@example.com` | `Demo123!` |
+
+* **Demo Promosyon Kodları:** `AMASYA50` (+50 TL), `HOSGELDIN25` (+25 TL)
 
 ## 📡 Başlıca API Uç Noktaları
 
@@ -102,20 +103,19 @@ Tüm şemalar ve etkileşimli test ekranı **`/api/docs`** (`/api/openapi.json`)
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Açık | Sunucu, DB, SSE istemci sayısı ve demo trafik durumu |
 | `GET` | `/api/docs` / `/api/openapi.json` | Admin | OpenAPI 3.0.3 Swagger UI & JSON şeması (yalnızca yetkili operatör) |
-| `GET` | `/api/stream` | Açık | Gerçek zamanlı SSE akışı (`vehicle:updated`, `rental:*`, `fleet:updated`, `zones:updated`, `ops:event`) |
-| `POST` | `/api/auth/register` & `/login` | Açık | Kayıt, giriş ve JWT üretimi (rate-limited) |
-| `GET` | `/api/araclar/konum` & `/yakin` | Açık | Güncel araç konumları ve PostGIS KNN en yakın araçlar |
-| `GET` | `/api/araclar/isi-haritasi` | Açık | Talep yoğunluğu ısı haritası noktaları |
+| `GET` | `/api/stream` | Açık / JWT | Rol/kullanıcı kapsamlı SSE akışı (`vehicle:updated`, `ride:advisory`, admin `ops:event`) |
+| `POST`/`PATCH` | `/api/auth/register`, `/login`, `/profile`, `/password` | Açık / JWT | Kayıt, giriş, profil güncelleme ve şifre değiştirme |
+| `GET` | `/api/araclar/konum`, `/yakin`, `/isi-haritasi` | Açık | Güncel araç konumları, PostGIS KNN ve talep ısı haritası |
 | `GET` | `/api/araclar/:id/rota` & `/tahmin` | Açık | Kronolojik GPS sürüş rotası (`Polyline`) ve hedef ücret tahmini |
 | `POST`/`DELETE` | `/api/araclar/:id/rezerve` | JWT | 10 dakikalık araç rezervasyonu oluşturma / iptal etme |
 | `GET` | `/api/bolgeler` & `/kontrol` | Açık | GeoJSON geofence poligonları ve `ST_Contains` park/hız kontrolü |
-| `POST` | `/api/kiralamalar/baslat` & `/bitir` | JWT | Atomik kiralama başlatma ve geofence/cüzdan kontrollü bitirme |
-| `GET`/`POST` | `/api/cuzdan` & `/yukle` | JWT | Sanal cüzdan bakiyesi, işlem geçmişi ve bakiye yükleme |
+| `POST` | `/api/kiralamalar/baslat`, `/bitir`, `/:id/degerlendir` | JWT | Tek aktif sürüşlü atomik kiralama, `ST_Length` mesafe ve 1–5 yıldız arıza bildirimi |
+| `GET`/`POST` | `/api/cuzdan`, `/yukle`, `/kupon` | JWT | Sanal cüzdan bakiyesi, işlem geçmişi, bakiye yükleme ve kupon kullanımı |
 | `GET`/`POST`/`PATCH`/`DELETE` | `/api/admin/bolgeler` | Admin | Dinamik PostGIS geofence poligon yönetimi |
 | `GET`/`POST`/`PATCH` | `/api/admin/servis` | Admin | Yetkili servis ekipleri rehberi & bakım talepleri yaşam döngüsü |
-| `GET` | `/api/admin/analitik` & `/rapor` | Admin | Günlük gelir/kullanım analitiği ve CSV/JSON rapor indirme |
-| `GET`/`POST` | `/api/admin/simulasyon` | Admin | Aç/kapa canlı demo trafiği ve son olaylar |
-| `GET` | `/api/admin/audit` | Admin | Kalıcı PostgreSQL operasyon denetim kayıtları |
+| `GET`/`PATCH`/`POST` | `/api/admin/tarifeler`, `/kuponlar`, `/kullanicilar` | Admin | Dinamik fiyat tarifeleri, kupon yönetimi ve kullanıcı askıya alma/rol yönetimi |
+| `GET` | `/api/admin/analitik` & `/rapor` | Admin | Günlük gelir, puan özeti, kullanım analitiği ve CSV/JSON rapor indirme |
+| `GET`/`POST` | `/api/admin/simulasyon` & `/audit` | Admin | Canlı demo trafiği kontrolü ve seviye filtreli kalıcı PostgreSQL audit kayıtları |
 
 ## 🧪 Testler & Kod Kalitesi
 

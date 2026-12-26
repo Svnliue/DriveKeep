@@ -74,6 +74,7 @@ async function handleLoggedOut() {
   map.closePopup();
   cancelZoneDrawing();
   clearVehicleRoute();
+  clearRideAdvisory();
   const cutoffBanner = document.getElementById('dk-balance-cutoff-alert');
   if (cutoffBanner) cutoffBanner.remove();
   reconnectRealtimeStream();
@@ -285,7 +286,65 @@ function initEventListeners() {
   }
 }
 
+function clearRideAdvisory() {
+  const existing = document.getElementById('dk-ride-advisory');
+  if (existing) existing.remove();
+}
+
+function renderRideAdvisory(payload) {
+  if (!payload || !payload.active || !state.currentUser) {
+    clearRideAdvisory();
+    return;
+  }
+
+  const mainCol = document.querySelector('.dk-main-col');
+  if (!mainCol) return;
+
+  let strip = document.getElementById('dk-ride-advisory');
+  if (!strip) {
+    strip = document.createElement('div');
+    strip.id = 'dk-ride-advisory';
+    strip.className = 'dk-ride-advisory';
+    strip.setAttribute('role', 'status');
+    mainCol.prepend(strip);
+  }
+
+  strip.textContent = '';
+  const parts = [];
+  if (payload.lowSpeedZone) {
+    parts.push(
+      `Düşük Hız Bölgesi: ${payload.lowSpeedZone.ad} (Maks. ${payload.lowSpeedZone.maxSpeedKmh} km/s)`
+    );
+  }
+  if (payload.lowBalanceWarning) {
+    const minText =
+      payload.remainingMinutes <= 0
+        ? '1 dk altı'
+        : `~${payload.remainingMinutes} dk`;
+    parts.push(
+      `Düşük Bakiye: Kalan ${minText} (${payload.remainingBalanceTL || '0.00 TL'})`
+    );
+  }
+
+  const msg = document.createElement('span');
+  msg.textContent = parts.join(' · ');
+  strip.appendChild(msg);
+
+  if (payload.lowBalanceWarning) {
+    const walletBtn = document.createElement('button');
+    walletBtn.type = 'button';
+    walletBtn.className = 'dk-btn dk-btn--primary dk-btn--sm ml-2';
+    walletBtn.textContent = 'Bakiye Yükle';
+    walletBtn.addEventListener('click', () => {
+      loadWalletData();
+      $('#walletModal').modal('show');
+    });
+    strip.appendChild(walletBtn);
+  }
+}
+
 function showAutoEndBanner(payload) {
+  clearRideAdvisory();
   if (!payload) return;
   if (payload.reason !== 'balance_exhausted' && payload.reason !== 'battery_depleted') return;
   if (!state.currentUser) return;
@@ -325,6 +384,7 @@ async function bootstrap() {
   setAdminRefreshHook(refreshAll);
   setUnauthorizedHandler(() => {
     if (!state.currentUser) return;
+    clearRideAdvisory();
     logoutUser(handleLoggedOut);
     showToast('Oturum süreniz doldu. Lütfen tekrar giriş yapın.', 'warning');
     openAuthModal('login');
@@ -344,6 +404,7 @@ async function bootstrap() {
       loadGeofenceZones();
       loadAdminPanel();
     },
+    onRideAdvisory: renderRideAdvisory,
     onRentalEnded: showAutoEndBanner,
     onFleetRefresh: refreshAll,
   });
