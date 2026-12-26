@@ -192,6 +192,12 @@ INSERT INTO public.servis_talepleri (talep_id, arac_id, ekip_id, ariza_tipi, onc
     (3, 15, 1, 'lastik', 'dusuk',  'acik',     'Ön lastik basıncı düşük, şişirme ve kontrol gerekiyor.')
 ON CONFLICT (talep_id) DO NOTHING;
 
+-- 9b. Sample Promotional Coupon Codes
+INSERT INTO public.promosyon_kodlari (kod_id, kod, tutar, kullanim_limiti, aktif) VALUES
+    (1, 'AMASYA50',    50.00, 100, TRUE),
+    (2, 'HOSGELDIN25', 25.00, 500, TRUE)
+ON CONFLICT (kod) DO NOTHING;
+
 -- 10. Sync Identity Sequences
 SELECT setval(pg_get_serial_sequence('public.aracturu', 'tur_id'), COALESCE((SELECT MAX(tur_id) FROM public.aracturu), 1), true);
 SELECT setval(pg_get_serial_sequence('public.fiyatlandirmamodelleri', 'model_id'), COALESCE((SELECT MAX(model_id) FROM public.fiyatlandirmamodelleri), 1), true);
@@ -203,5 +209,6 @@ SELECT setval(pg_get_serial_sequence('public.bolge', 'bolge_id'), COALESCE((SELE
 SELECT setval(pg_get_serial_sequence('public.cuzdan_islemleri', 'islem_id'), COALESCE((SELECT MAX(islem_id) FROM public.cuzdan_islemleri), 1), true);
 SELECT setval(pg_get_serial_sequence('public.servis_ekipleri', 'ekip_id'), COALESCE((SELECT MAX(ekip_id) FROM public.servis_ekipleri), 1), true);
 SELECT setval(pg_get_serial_sequence('public.servis_talepleri', 'talep_id'), COALESCE((SELECT MAX(talep_id) FROM public.servis_talepleri), 1), true);
+SELECT setval(pg_get_serial_sequence('public.promosyon_kodlari', 'kod_id'), COALESCE((SELECT MAX(kod_id) FROM public.promosyon_kodlari), 1), true);
 
 COMMIT;

@@ -47,15 +47,27 @@ export async function loadAdminPanel() {
   if (!state.currentUser || state.currentUser.rol !== 'admin') return;
 
   try {
-    const [summaryRes, vehiclesRes, serviceRes, simRes, zonesRes, analyticsRes] =
-      await Promise.all([
-        apiFetch('/admin/ozet'),
-        apiFetch('/araclar/konum'),
-        apiFetch('/admin/servis'),
-        apiFetch('/admin/simulasyon'),
-        apiFetch('/admin/bolgeler'),
-        apiFetch('/admin/analitik'),
-      ]);
+    const [
+      summaryRes,
+      vehiclesRes,
+      serviceRes,
+      simRes,
+      zonesRes,
+      analyticsRes,
+      pricingRes,
+      couponsRes,
+      usersRes,
+    ] = await Promise.all([
+      apiFetch('/admin/ozet'),
+      apiFetch('/araclar/konum'),
+      apiFetch('/admin/servis'),
+      apiFetch('/admin/simulasyon'),
+      apiFetch('/admin/bolgeler'),
+      apiFetch('/admin/analitik'),
+      apiFetch('/admin/tarifeler'),
+      apiFetch('/admin/kuponlar'),
+      apiFetch('/admin/kullanicilar'),
+    ]);
 
     if (summaryRes.ok) {
       const summary = await summaryRes.json();
@@ -149,6 +161,16 @@ export async function loadAdminPanel() {
     if (analyticsRes.ok) {
       const analyticsData = await analyticsRes.json();
       renderAnalyticsPanel(analyticsData);
+    }
+
+    if (pricingRes.ok) {
+      renderAdminPricing(await pricingRes.json());
+    }
+    if (couponsRes.ok) {
+      renderAdminCoupons(await couponsRes.json());
+    }
+    if (usersRes.ok) {
+      renderAdminUsers(await usersRes.json());
     }
   } catch (err) {
     console.error('Admin panel yüklenemedi:', err);
@@ -759,8 +781,230 @@ export async function submitAddVehicle() {
     }
 
     $('#addVehicleModal').modal('hide');
+    showToast(data.message || 'Yeni araç filoya eklendi.', 'success');
     await triggerFleetRefresh();
   } catch {
     showBoxError('add-vehicle-error', 'Sunucuya bağlanılamadı.');
+  }
+}
+
+function renderAdminPricing(models) {
+  const tbody = document.querySelector('#admin-pricing-table tbody');
+  if (!tbody) return;
+  tbody.textContent = '';
+
+  models.forEach((m) => {
+    const row = tbody.insertRow();
+    row.insertCell().textContent = m.model_adi;
+
+    const openCell = row.insertCell();
+    const openInput = document.createElement('input');
+    openInput.type = 'number';
+    openInput.className = 'form-control form-control-sm mono';
+    openInput.min = '0';
+    openInput.max = '500';
+    openInput.step = '0.5';
+    openInput.style.maxWidth = '110px';
+    openInput.value = Number(m.acilis_ucreti).toFixed(2);
+    openCell.appendChild(openInput);
+
+    const minCell = row.insertCell();
+    const minInput = document.createElement('input');
+    minInput.type = 'number';
+    minInput.className = 'form-control form-control-sm mono';
+    minInput.min = '0';
+    minInput.max = '200';
+    minInput.step = '0.5';
+    minInput.style.maxWidth = '110px';
+    minInput.value = Number(m.dakika_ucreti).toFixed(2);
+    minCell.appendChild(minInput);
+
+    const actionCell = row.insertCell();
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'dk-btn dk-btn--primary dk-btn--sm';
+    saveBtn.textContent = 'Kaydet';
+    saveBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch(`/admin/tarifeler/${m.model_id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            acilisUcreti: Number(openInput.value),
+            dakikaUcreti: Number(minInput.value),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.message || 'Tarife güncellenemedi.', 'warning');
+          return;
+        }
+        showToast(data.message || 'Tarife güncellendi.', 'success');
+        await triggerFleetRefresh();
+      } catch {
+        showToast('Sunucuya bağlanılamadı.', 'danger');
+      }
+    });
+    actionCell.appendChild(saveBtn);
+  });
+}
+
+function renderAdminCoupons(coupons) {
+  const tbody = document.querySelector('#admin-coupons-table tbody');
+  if (!tbody) return;
+  tbody.textContent = '';
+
+  coupons.forEach((c) => {
+    const row = tbody.insertRow();
+    const codeCell = row.insertCell();
+    codeCell.className = 'mono font-weight-bold';
+    codeCell.textContent = c.kod;
+
+    const amtCell = row.insertCell();
+    amtCell.className = 'mono';
+    amtCell.textContent = `${Number(c.tutar).toFixed(2)} TL`;
+
+    const useCell = row.insertCell();
+    useCell.className = 'mono';
+    useCell.textContent = `${c.kullanim_sayisi} / ${c.kullanim_limiti}`;
+
+    const stCell = row.insertCell();
+    const badge = document.createElement('span');
+    badge.className = c.aktif ? 'dk-badge dk-badge--success' : 'dk-badge dk-badge--muted';
+    badge.textContent = c.aktif ? 'Aktif' : 'Pasif';
+    stCell.appendChild(badge);
+
+    const actCell = row.insertCell();
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'dk-btn dk-btn--ghost dk-btn--sm';
+    toggleBtn.textContent = c.aktif ? 'Pasifleştir' : 'Aktifleştir';
+    toggleBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch(`/admin/kuponlar/${c.kod_id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ aktif: !c.aktif }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.message || 'Kupon güncellenemedi.', 'warning');
+          return;
+        }
+        showToast(data.message || 'Kupon güncellendi.', 'success');
+        await loadAdminPanel();
+      } catch {
+        showToast('Sunucuya bağlanılamadı.', 'danger');
+      }
+    });
+    actCell.appendChild(toggleBtn);
+  });
+}
+
+export async function submitNewCoupon() {
+  const codeEl = document.getElementById('new-coupon-code');
+  const amtEl = document.getElementById('new-coupon-amount');
+  const limitEl = document.getElementById('new-coupon-limit');
+  const kod = codeEl ? codeEl.value.trim().toUpperCase() : '';
+  const tutar = amtEl ? Number(amtEl.value) : 0;
+  const kullanimLimiti = limitEl ? Number(limitEl.value) || 100 : 100;
+
+  try {
+    const res = await apiFetch('/admin/kuponlar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kod, tutar, kullanimLimiti }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.message || 'Kupon oluşturulamadı.', 'warning');
+      return;
+    }
+    if (codeEl) codeEl.value = '';
+    if (amtEl) amtEl.value = '';
+    showToast(data.message || 'Promosyon kodu oluşturuldu.', 'success');
+    await loadAdminPanel();
+  } catch {
+    showToast('Sunucuya bağlanılamadı.', 'danger');
+  }
+}
+
+function renderAdminUsers(users) {
+  const tbody = document.querySelector('#admin-users-table tbody');
+  if (!tbody) return;
+  tbody.textContent = '';
+
+  users.forEach((u) => {
+    const row = tbody.insertRow();
+    const idCell = row.insertCell();
+    idCell.className = 'mono';
+    idCell.textContent = `#${u.kullanici_id}`;
+
+    row.insertCell().textContent = u.ad_soyad;
+    row.insertCell().textContent = u.eposta;
+
+    const roleCell = row.insertCell();
+    const roleBadge = document.createElement('span');
+    roleBadge.className = u.rol === 'admin' ? 'dk-badge dk-badge--warn' : 'dk-badge dk-badge--muted';
+    roleBadge.textContent = u.rol === 'admin' ? 'Admin' : 'Üye';
+    roleCell.appendChild(roleBadge);
+
+    const balCell = row.insertCell();
+    balCell.className = 'mono';
+    balCell.textContent = u.bakiye_tl || `${Number(u.bakiye).toFixed(2)} TL`;
+
+    const stCell = row.insertCell();
+    const stBadge = document.createElement('span');
+    stBadge.className = u.aktif ? 'dk-badge dk-badge--success' : 'dk-badge dk-badge--danger';
+    stBadge.textContent = u.aktif ? 'Aktif' : 'Askıda';
+    stCell.appendChild(stBadge);
+
+    const actCell = row.insertCell();
+    const isSelf = state.currentUser && Number(state.currentUser.kullaniciId) === Number(u.kullanici_id);
+    if (isSelf) {
+      actCell.textContent = 'Mevcut Oturum';
+      actCell.className = 'text-muted small';
+      return;
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'dk-action-row';
+
+    const suspendBtn = document.createElement('button');
+    suspendBtn.type = 'button';
+    suspendBtn.className = u.aktif ? 'dk-btn dk-btn--danger-soft dk-btn--sm' : 'dk-btn dk-btn--ghost dk-btn--sm';
+    suspendBtn.textContent = u.aktif ? 'Askıya Al' : 'Aktifleştir';
+    suspendBtn.addEventListener('click', () => adminUpdateUser(u.kullanici_id, { aktif: !u.aktif }));
+    actions.appendChild(suspendBtn);
+
+    const roleBtn = document.createElement('button');
+    roleBtn.type = 'button';
+    roleBtn.className = 'dk-btn dk-btn--ghost dk-btn--sm';
+    roleBtn.textContent = u.rol === 'admin' ? 'Üye Yap' : 'Admin Yap';
+    roleBtn.addEventListener('click', () =>
+      adminUpdateUser(u.kullanici_id, { rol: u.rol === 'admin' ? 'user' : 'admin' })
+    );
+    actions.appendChild(roleBtn);
+
+    actCell.appendChild(actions);
+  });
+}
+
+async function adminUpdateUser(kullaniciId, patch) {
+  try {
+    const res = await apiFetch(`/admin/kullanicilar/${kullaniciId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.message || 'Kullanıcı güncellenemedi.', 'warning');
+      return;
+    }
+    showToast(data.message || 'Kullanıcı hesabı güncellendi.', 'success');
+    await loadAdminPanel();
+  } catch {
+    showToast('Sunucuya bağlanılamadı.', 'danger');
   }
 }

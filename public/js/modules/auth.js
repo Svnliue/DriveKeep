@@ -1,5 +1,6 @@
 import { API_URL, state, clearBoxError, showBoxError } from './state.js';
 import { getAuthToken, setAuthToken, apiFetch } from './api.js';
+import { showToast } from './toast.js';
 
 function syncThemeIcon() {
   const icon = document.getElementById('theme-icon');
@@ -142,6 +143,74 @@ export async function submitAuthForm(onAuthenticated) {
     showBoxError('auth-form-error', 'Sunucuya bağlanılamadı.');
   } finally {
     btn.disabled = false;
+  }
+}
+
+export function openProfileModal() {
+  if (!state.currentUser) return;
+  clearBoxError('profile-error');
+  document.getElementById('profile-name').value = state.currentUser.adSoyad || '';
+  document.getElementById('profile-phone').value = state.currentUser.telefon || '';
+  document.getElementById('profile-email').value = state.currentUser.eposta || '';
+  document.getElementById('profile-current-password').value = '';
+  document.getElementById('profile-new-password').value = '';
+  $('#profileModal').modal('show');
+}
+
+export async function submitProfileUpdate() {
+  clearBoxError('profile-error');
+  const adSoyad = document.getElementById('profile-name').value.trim();
+  const telefon = document.getElementById('profile-phone').value.replace(/\D/g, '');
+  const btn = document.getElementById('save-profile-btn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await apiFetch('/auth/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adSoyad, telefon }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showBoxError('profile-error', data.message || 'Profil güncellenemedi.');
+      return;
+    }
+    if (data.token) setAuthToken(data.token);
+    if (data.user) state.currentUser = data.user;
+    renderAuthState();
+    showToast(data.message || 'Profil güncellendi.', 'success');
+  } catch {
+    showBoxError('profile-error', 'Sunucuya bağlanılamadı.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+export async function submitPasswordChange() {
+  clearBoxError('profile-error');
+  const mevcutSifre = document.getElementById('profile-current-password').value;
+  const yeniSifre = document.getElementById('profile-new-password').value;
+  const btn = document.getElementById('save-password-btn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await apiFetch('/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mevcutSifre, yeniSifre }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showBoxError('profile-error', data.message || 'Şifre güncellenemedi.');
+      return;
+    }
+    document.getElementById('profile-current-password').value = '';
+    document.getElementById('profile-new-password').value = '';
+    showToast(data.message || 'Şifreniz güncellendi.', 'success');
+  } catch {
+    showBoxError('profile-error', 'Sunucuya bağlanılamadı.');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 

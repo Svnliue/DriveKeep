@@ -159,6 +159,7 @@ function createApp({
   app.use('/api/auth/login', authLimiter);
   app.use('/api/auth/register', authLimiter);
   app.use('/api/cuzdan/yukle', walletLimiter);
+  app.use('/api/cuzdan/kupon', walletLimiter);
   app.use('/api/auth', createAuthRouter(db, { authenticate: auth.authenticate, env }));
   app.use(
     '/api/araclar',

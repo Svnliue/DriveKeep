@@ -118,6 +118,22 @@ function buildOpenApiSpec() {
           responses: { 200: { description: 'Kullanıcı profili' } },
         },
       },
+      '/api/auth/profile': {
+        patch: {
+          tags: ['Auth'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Kullanıcının ad soyad ve telefon bilgisini güncelle',
+          responses: { 200: { description: 'Profil güncellendi' } },
+        },
+      },
+      '/api/auth/password': {
+        post: {
+          tags: ['Auth'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Mevcut şifreyi doğrulayarak şifre değiştir',
+          responses: { 200: { description: 'Şifre güncellendi' }, 401: { description: 'Mevcut şifre hatalı' } },
+        },
+      },
       '/api/araclar/konum': {
         get: {
           tags: ['Vehicles'],
@@ -267,6 +283,14 @@ function buildOpenApiSpec() {
           responses: { 201: { description: 'Bakiye yüklendi' } },
         },
       },
+      '/api/cuzdan/kupon': {
+        post: {
+          tags: ['Wallet'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Promosyon / kupon kodunu sanal cüzdana uygula (örn. AMASYA50)',
+          responses: { 201: { description: 'Bonus bakiye eklendi' }, 409: { description: 'Kod zaten kullanılmış veya pasif' } },
+        },
+      },
       '/api/bakim/dusuk-batarya': {
         get: {
           tags: ['Vehicles'],
@@ -414,6 +438,63 @@ function buildOpenApiSpec() {
             { name: 'level', in: 'query', schema: { type: 'string', enum: ['info', 'success', 'warning', 'danger'] } },
           ],
           responses: { 200: { description: 'Audit kayıt listesi' } },
+        },
+      },
+      '/api/admin/tarifeler': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Fiyatlandırma modellerini (açılış/dakika) listele',
+          responses: { 200: { description: 'Tarife listesi' } },
+        },
+      },
+      '/api/admin/tarifeler/{id}': {
+        patch: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Tarife açılış ve dakika ücretlerini güncelle',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Tarife güncellendi' } },
+        },
+      },
+      '/api/admin/kuponlar': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Promosyon kupon kodlarını listele',
+          responses: { 200: { description: 'Kupon listesi' } },
+        },
+        post: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Yeni promosyon kupon kodu oluştur',
+          responses: { 201: { description: 'Kupon oluşturuldu' } },
+        },
+      },
+      '/api/admin/kuponlar/{id}': {
+        patch: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Kupon kodunu aktifleştir veya pasifleştir',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Kupon güncellendi' } },
+        },
+      },
+      '/api/admin/kullanicilar': {
+        get: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Kayıtlı kullanıcıları bakiye ve durum bilgileriyle listele',
+          responses: { 200: { description: 'Kullanıcı listesi' } },
+        },
+      },
+      '/api/admin/kullanicilar/{id}': {
+        patch: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Kullanıcı hesabını askıya al/aktifleştir veya rolünü değiştir',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Kullanıcı güncellendi' } },
         },
       },
     },

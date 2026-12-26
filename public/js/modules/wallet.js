@@ -1,5 +1,6 @@
 import { state, clearBoxError, showBoxError } from './state.js';
 import { apiFetch } from './api.js';
+import { showToast } from './toast.js';
 
 export async function loadWalletData() {
   if (!state.currentUser) return;
@@ -72,6 +73,36 @@ export async function topUpWallet(tutar) {
     }
 
     document.getElementById('wallet-custom-amount').value = '';
+    showToast(data.message || 'Bakiye yüklendi.', 'success');
+    await loadWalletData();
+  } catch {
+    showBoxError('wallet-error', 'Sunucuya bağlanılamadı.');
+  }
+}
+
+export async function redeemPromoCode(rawCode) {
+  clearBoxError('wallet-error');
+  const kod = String(rawCode || '').trim().toUpperCase();
+  if (kod.length < 3) {
+    showBoxError('wallet-error', 'Lütfen geçerli bir promosyon kodu girin.');
+    return;
+  }
+
+  try {
+    const res = await apiFetch('/cuzdan/kupon', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kod }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showBoxError('wallet-error', data.message || 'Promosyon kodu uygulanamadı.');
+      return;
+    }
+
+    const input = document.getElementById('wallet-coupon-code');
+    if (input) input.value = '';
+    showToast(data.message || 'Promosyon kodu uygulandı!', 'success');
     await loadWalletData();
   } catch {
     showBoxError('wallet-error', 'Sunucuya bağlanılamadı.');

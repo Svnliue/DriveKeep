@@ -51,7 +51,9 @@
 
           <div class="dk-user-chip">
             <span class="dk-role-tag" id="header-user-role">user</span>
-            <span class="dk-user-name" id="header-user-name">-</span>
+            <button type="button" class="btn btn-link p-0 dk-user-name" id="open-profile-btn" title="Profil &amp; Şifre Ayarları">
+              <span id="header-user-name">-</span>
+            </button>
             <button type="button" class="dk-icon-btn dk-icon-btn--danger" id="logout-btn" title="Çıkış Yap" aria-label="Çıkış Yap">
               <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
             </button>
@@ -222,6 +224,9 @@
             </button>
             <button type="button" class="dk-admin-tab" data-admin-tab="analytics">
               Analitik &amp; Rapor
+            </button>
+            <button type="button" class="dk-admin-tab" data-admin-tab="manage">
+              Tarife, Kupon &amp; Üye
             </button>
           </div>
         </div>
@@ -399,6 +404,66 @@
             <div class="dk-chart-title">En Çok Kullanılan Araçlar</div>
             <div id="analytics-top-vehicles" class="dk-bar-list"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- Sekme 6: Tarife, Kupon & Kullanıcı Yönetimi -->
+      <div id="admin-tab-manage" class="d-none">
+        <div class="small font-weight-bold text-muted text-uppercase mb-2">Fiyatlandırma Tarifeleri</div>
+        <div class="dk-table-wrap mb-4">
+          <table class="dk-table" id="admin-pricing-table">
+            <thead>
+              <tr>
+                <th>Model Adı</th>
+                <th>Açılış Ücreti (TL)</th>
+                <th>Dakika Ücreti (TL)</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="d-flex align-items-center justify-content-between flex-wrap mb-2" style="gap: 8px;">
+          <div class="small font-weight-bold text-muted text-uppercase">Promosyon Kupon Kodları</div>
+          <div class="d-flex flex-wrap align-items-center" style="gap: 6px;">
+            <input type="text" class="form-control form-control-sm mono" id="new-coupon-code" placeholder="KOD (örn. YAZ50)" style="width: 150px;">
+            <input type="number" class="form-control form-control-sm mono" id="new-coupon-amount" placeholder="Tutar TL" min="5" max="1000" style="width: 100px;">
+            <input type="number" class="form-control form-control-sm mono" id="new-coupon-limit" placeholder="Limit" value="100" min="1" max="10000" style="width: 85px;">
+            <button type="button" class="dk-btn dk-btn--primary dk-btn--sm" id="create-coupon-btn">Kupon Ekle</button>
+          </div>
+        </div>
+        <div class="dk-table-wrap mb-4">
+          <table class="dk-table" id="admin-coupons-table">
+            <thead>
+              <tr>
+                <th>Kod</th>
+                <th>Bonus Tutar</th>
+                <th>Kullanım</th>
+                <th>Durum</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="small font-weight-bold text-muted text-uppercase mb-2">Kayıtlı Kullanıcılar &amp; Hesap Yönetimi</div>
+        <div class="dk-table-wrap">
+          <table class="dk-table" id="admin-users-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Ad Soyad</th>
+                <th>E-Posta</th>
+                <th>Rol</th>
+                <th>Bakiye</th>
+                <th>Durum</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -678,10 +743,17 @@
             <button type="button" class="dk-btn dk-btn--ghost dk-btn--sm wallet-quick-topup" data-amount="250">+250 TL</button>
           </div>
 
-          <div class="input-group mb-3">
+          <div class="input-group mb-2">
             <input type="number" class="form-control" id="wallet-custom-amount" min="10" max="5000" step="10" placeholder="Tutar (10 - 5000 TL)">
             <div class="input-group-append">
               <button type="button" class="dk-btn dk-btn--primary" id="wallet-topup-btn" style="border-radius: 0 10px 10px 0;">Yükle</button>
+            </div>
+          </div>
+
+          <div class="input-group mb-3">
+            <input type="text" class="form-control mono" id="wallet-coupon-code" maxlength="32" placeholder="Promosyon kodu (örn. AMASYA50)">
+            <div class="input-group-append">
+              <button type="button" class="dk-btn dk-btn--ghost" id="wallet-coupon-btn" style="border-radius: 0 10px 10px 0;">Kodu Uygula</button>
             </div>
           </div>
 
@@ -689,6 +761,52 @@
 
           <div class="small font-weight-bold text-muted text-uppercase mb-2">Son Hareketler</div>
           <div id="wallet-tx-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Profil & Şifre Modalı -->
+  <div class="modal fade" id="profileModal" tabindex="-1" role="dialog" aria-labelledby="profileModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content dk-modal">
+        <div class="modal-header">
+          <h5 class="modal-title" id="profileModalLabel">Profil &amp; Güvenlik Ayarları</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="profile-email">E-Posta</label>
+            <input type="email" class="form-control" id="profile-email" disabled>
+          </div>
+          <div class="form-row">
+            <div class="form-group col-6">
+              <label for="profile-name">Ad Soyad</label>
+              <input type="text" class="form-control" id="profile-name">
+            </div>
+            <div class="form-group col-6">
+              <label for="profile-phone">Telefon</label>
+              <input type="tel" class="form-control mono" id="profile-phone" placeholder="05550000001">
+            </div>
+          </div>
+          <button type="button" class="dk-btn dk-btn--primary btn-block mb-3" id="save-profile-btn">Profil Bilgilerini Güncelle</button>
+
+          <hr>
+          <div class="small font-weight-bold text-muted text-uppercase mb-2">Şifre Değiştir</div>
+          <div class="form-row">
+            <div class="form-group col-6">
+              <label for="profile-current-password">Mevcut Şifre</label>
+              <input type="password" class="form-control" id="profile-current-password" autocomplete="current-password">
+            </div>
+            <div class="form-group col-6">
+              <label for="profile-new-password">Yeni Şifre</label>
+              <input type="password" class="form-control" id="profile-new-password" autocomplete="new-password">
+            </div>
+          </div>
+          <button type="button" class="dk-btn dk-btn--ghost btn-block" id="save-password-btn">Şifreyi Güncelle</button>
+          <div id="profile-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
         </div>
       </div>
     </div>
