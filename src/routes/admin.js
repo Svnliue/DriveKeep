@@ -17,7 +17,8 @@ function createAdminRouter(
       db.query(`
         SELECT
           COUNT(*)::INTEGER AS toplam_arac,
-          COUNT(*) FILTER (WHERE durum = 'bos')::INTEGER AS musait_arac,
+          COUNT(*) FILTER (WHERE durum = 'bos' OR (durum = 'rezerve' AND rezerve_bitis_zamani <= CURRENT_TIMESTAMP))::INTEGER AS musait_arac,
+          COUNT(*) FILTER (WHERE durum = 'rezerve' AND rezerve_bitis_zamani > CURRENT_TIMESTAMP)::INTEGER AS rezerve_arac,
           COUNT(*) FILTER (WHERE durum = 'kiralandi')::INTEGER AS kiradaki_arac,
           COUNT(*) FILTER (WHERE durum = 'bakim')::INTEGER AS bakimdaki_arac,
           COUNT(*) FILTER (WHERE batarya_seviyesi IS NOT NULL AND batarya_seviyesi <= 20)::INTEGER AS dusuk_batarya_arac
@@ -39,6 +40,7 @@ function createAdminRouter(
     res.json({
       toplam_arac: Number(fleet.toplam_arac || 0),
       musait_arac: Number(fleet.musait_arac || 0),
+      rezerve_arac: Number(fleet.rezerve_arac || 0),
       kiradaki_arac: Number(fleet.kiradaki_arac || 0),
       bakimdaki_arac: Number(fleet.bakimdaki_arac || 0),
       dusuk_batarya_arac: Number(fleet.dusuk_batarya_arac || 0),
@@ -151,7 +153,7 @@ function createAdminRouter(
     }
 
     const updated = await db.query(
-      'UPDATE public.arac SET durum = $1 WHERE arac_id = $2 RETURNING arac_id, model, durum, batarya_seviyesi',
+      'UPDATE public.arac SET durum = $1, rezerve_kullanici_id = NULL, rezerve_bitis_zamani = NULL WHERE arac_id = $2 RETURNING arac_id, model, durum, batarya_seviyesi',
       [yeniDurum, aracId]
     );
 

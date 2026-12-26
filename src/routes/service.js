@@ -102,7 +102,10 @@ function createServiceRouter(db, { authenticate, requireRole, realtimeHub = null
         [aracId, ekipId, arizaTipi, oncelik, aciklama || null]
       );
 
-      await client.query("UPDATE public.arac SET durum = 'bakim' WHERE arac_id = $1", [aracId]);
+      await client.query(
+        "UPDATE public.arac SET durum = 'bakim', rezerve_kullanici_id = NULL, rezerve_bitis_zamani = NULL WHERE arac_id = $1",
+        [aracId]
+      );
       await client.query('COMMIT');
 
       const ticket = inserted.rows[0];

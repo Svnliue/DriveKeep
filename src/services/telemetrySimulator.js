@@ -67,7 +67,7 @@ function createTelemetrySimulator({
   const resolvedAutomation =
     alertAutomation || createAlertAutomation({ db, realtimeHub, opsEventLog });
 
-  async function autoEndRentalForExhaustedBalance(vehicle) {
+  async function autoEndActiveRental(vehicle, { reason = 'balance_exhausted', forceMaintenance = false } = {}) {
     const kiralamaId = Number(vehicle.kiralama_id);
     const aracId = Number(vehicle.arac_id);
     const kullaniciId = Number(vehicle.kullanici_id);
@@ -107,6 +107,13 @@ function createTelemetrySimulator({
         return false;
       }
 
+      if (forceMaintenance) {
+        await client.query(
+          "UPDATE public.arac SET durum = 'bakim', rezerve_kullanici_id = NULL, rezerve_bitis_zamani = NULL WHERE arac_id = $1",
+          [aracId]
+        );
+      }
+
       if (chargedAmount > 0) {
         await client.query(
           `UPDATE public.kullanici
@@ -115,15 +122,15 @@ function createTelemetrySimulator({
           [chargedAmount, kullaniciId]
         );
 
+        const ledgerDesc =
+          reason === 'battery_depleted'
+            ? `Kiralama #${kiralamaId} (batarya tükendiği için otomatik sonlandırıldı)`
+            : `Kiralama #${kiralamaId} (bakiye limiti ile otomatik sonlandırıldı)`;
+
         await client.query(
           `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
            VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
-          [
-            kullaniciId,
-            kiralamaId,
-            chargedAmount,
-            `Kiralama #${kiralamaId} (bakiye limiti ile otomatik sonlandırıldı)`,
-          ]
+          [kullaniciId, kiralamaId, chargedAmount, ledgerDesc]
         );
       }
 
@@ -142,19 +149,28 @@ function createTelemetrySimulator({
         kiralamaId,
         aracId,
         kullaniciId,
-        reason: 'balance_exhausted',
+        reason,
         toplamUcret: formatPriceTL(chargedAmount),
         timestamp: new Date().toISOString(),
       });
     }
 
     if (opsEventLog) {
-      opsEventLog.record(
-        'rental:auto_ended_balance',
-        'warning',
-        `Bakiye Limiti: ${vehicle.ad_soyad || `Kullanıcı #${kullaniciId}`} (Kiralama #${kiralamaId}, ${vehicle.model} #${aracId}) bakiyesi tükendiği için sürüş otomatik sonlandırıldı (${formatPriceTL(chargedAmount)}).`,
-        { kiralamaId, aracId, kullaniciId, chargedAmount }
-      );
+      if (reason === 'battery_depleted') {
+        opsEventLog.record(
+          'rental:auto_ended_battery',
+          'danger',
+          `Batarya Tükendi (%0): ${vehicle.model} (#${aracId}) sürüşü (Kiralama #${kiralamaId}) otomatik sonlandırıldı ve araç bakıma alındı (${formatPriceTL(chargedAmount)}).`,
+          { kiralamaId, aracId, kullaniciId, chargedAmount }
+        );
+      } else {
+        opsEventLog.record(
+          'rental:auto_ended_balance',
+          'warning',
+          `Bakiye Limiti: ${vehicle.ad_soyad || `Kullanıcı #${kullaniciId}`} (Kiralama #${kiralamaId}, ${vehicle.model} #${aracId}) bakiyesi tükendiği için sürüş otomatik sonlandırıldı (${formatPriceTL(chargedAmount)}).`,
+          { kiralamaId, aracId, kullaniciId, chargedAmount }
+        );
+      }
     }
 
     return true;
@@ -215,7 +231,7 @@ function createTelemetrySimulator({
           vehicle.tahmini_ucret !== null &&
           Number(vehicle.tahmini_ucret) >= Number(vehicle.bakiye)
         ) {
-          await autoEndRentalForExhaustedBalance(vehicle);
+          await autoEndActiveRental(vehicle, { reason: 'balance_exhausted' });
           continue;
         }
 
@@ -262,6 +278,14 @@ function createTelemetrySimulator({
                 bataryaSeviyesi: next.bataryaSeviyesi,
               })
               .catch(() => {});
+          }
+
+          if (vehicle.tur_adi === 'Scooter' && next.bataryaSeviyesi <= 0) {
+            await autoEndActiveRental(vehicle, {
+              reason: 'battery_depleted',
+              forceMaintenance: true,
+            });
+            continue;
           }
         }
 

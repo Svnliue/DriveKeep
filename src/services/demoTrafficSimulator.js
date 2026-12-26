@@ -47,7 +47,12 @@ function createDemoTrafficSimulator({
       db.query(`
         SELECT kullanici_id, ad_soyad, bakiye
         FROM public.kullanici
-        WHERE rol = 'user' AND bakiye >= 25
+        WHERE rol = 'user'
+          AND bakiye >= 25
+          AND NOT EXISTS (
+            SELECT 1 FROM public.kiralama K
+            WHERE K.kullanici_id = public.kullanici.kullanici_id AND K.bitis_zamani IS NULL
+          )
         ORDER BY kullanici_id ASC
       `),
     ]);
@@ -176,22 +181,48 @@ function createDemoTrafficSimulator({
           : 0;
 
       if (feeNumeric > 0 && ended.kullanici_id) {
+        const balRes = await client.query(
+          'SELECT bakiye FROM public.kullanici WHERE kullanici_id = $1 FOR UPDATE',
+          [Number(ended.kullanici_id)]
+        );
+        const currentBalance =
+          balRes.rows &&
+          balRes.rows.length > 0 &&
+          balRes.rows[0].bakiye !== undefined &&
+          balRes.rows[0].bakiye !== null
+            ? Math.max(0, Number(balRes.rows[0].bakiye))
+            : null;
+        const chargedFee =
+          currentBalance !== null
+            ? Number(Math.min(feeNumeric, currentBalance).toFixed(2))
+            : feeNumeric;
+
+        if (currentBalance !== null && chargedFee < feeNumeric) {
+          await client.query('UPDATE public.kiralama SET toplam_ucret = $1 WHERE kiralama_id = $2', [
+            chargedFee,
+            Number(ended.kiralama_id),
+          ]);
+          feeNumeric = chargedFee;
+        }
+
         await client.query(
           `UPDATE public.kullanici
            SET bakiye = GREATEST(0, bakiye - $1)
            WHERE kullanici_id = $2`,
-          [feeNumeric, Number(ended.kullanici_id)]
+          [chargedFee, Number(ended.kullanici_id)]
         );
-        await client.query(
-          `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
-           VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
-          [
-            Number(ended.kullanici_id),
-            Number(ended.kiralama_id),
-            feeNumeric,
-            `Kiralama #${ended.kiralama_id} sürüş ücreti`,
-          ]
-        );
+        if (chargedFee > 0) {
+          await client.query(
+            `INSERT INTO public.cuzdan_islemleri (kullanici_id, kiralama_id, islem_tipi, tutar, aciklama)
+             VALUES ($1, $2, 'kiralama_odeme', $3, $4)`,
+            [
+              Number(ended.kullanici_id),
+              Number(ended.kiralama_id),
+              chargedFee,
+              `Kiralama #${ended.kiralama_id} sürüş ücreti`,
+            ]
+          );
+        }
       }
 
       await client.query('COMMIT');
@@ -279,7 +310,7 @@ function createDemoTrafficSimulator({
       );
     }
     if (realtimeHub) {
-      realtimeHub.broadcast('simulation:status', getStatus());
+      realtimeHub.broadcast('simulation:status', getStatus(), { roles: ['admin'] });
     }
     return true;
   }
@@ -295,7 +326,7 @@ function createDemoTrafficSimulator({
       opsEventLog.record('simulation:stopped', 'info', 'Canlı Demo Trafiği durduruldu.');
     }
     if (wasActive && realtimeHub) {
-      realtimeHub.broadcast('simulation:status', getStatus());
+      realtimeHub.broadcast('simulation:status', getStatus(), { roles: ['admin'] });
     }
     return wasActive;
   }

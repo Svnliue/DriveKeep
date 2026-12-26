@@ -18,7 +18,7 @@ function createRealtimeHub({
     return { ok: true };
   }
 
-  function addClient(res, clientKey = 'unknown') {
+  function addClient(res, clientKey = 'unknown', { role = 'guest', userId = null } = {}) {
     const key = String(clientKey || 'unknown');
     const check = canAccept(key);
     if (!check.ok) {
@@ -39,7 +39,9 @@ function createRealtimeHub({
       res.flushHeaders();
     }
 
-    res.write(`event: connected\ndata: ${JSON.stringify({ timestamp: new Date().toISOString() })}\n\n`);
+    res.write(
+      `event: connected\ndata: ${JSON.stringify({ role, timestamp: new Date().toISOString() })}\n\n`
+    );
 
     const heartbeat = setInterval(() => {
       if (!res.writableEnded) {
@@ -50,7 +52,7 @@ function createRealtimeHub({
       heartbeat.unref();
     }
 
-    const entry = { res, heartbeat, clientKey: key };
+    const entry = { res, heartbeat, clientKey: key, role, userId };
     clients.add(entry);
     countsByIp.set(key, (countsByIp.get(key) || 0) + 1);
 
@@ -69,12 +71,22 @@ function createRealtimeHub({
     return entry;
   }
 
-  function broadcast(eventName, payload) {
+  function broadcast(eventName, payload, options = {}) {
     const serialized = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+    const allowedRoles = Array.isArray(options.roles) ? options.roles : null;
+    const targetUserId =
+      options.userId !== undefined && options.userId !== null ? Number(options.userId) : null;
+    const includeAdmins = options.includeAdmins !== false;
+
     for (const entry of clients) {
-      if (!entry.res.writableEnded) {
-        entry.res.write(serialized);
+      if (entry.res.writableEnded) continue;
+      if (allowedRoles && !allowedRoles.includes(entry.role)) continue;
+      if (targetUserId !== null) {
+        const isOwner = entry.userId !== null && Number(entry.userId) === targetUserId;
+        const isAdmin = includeAdmins && entry.role === 'admin';
+        if (!isOwner && !isAdmin) continue;
       }
+      entry.res.write(serialized);
     }
   }
 

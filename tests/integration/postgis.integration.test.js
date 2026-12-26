@@ -75,12 +75,14 @@ describe('Real PostgreSQL + PostGIS E2E Integration Suite', () => {
       headers: { Authorization: `Bearer ${token}` },
     }).then((r) => r.json());
 
-    // 2. Pick a rentable 'bos' vehicle
+    // 2. Pick two rentable 'bos' vehicles
     const vehicles = await fetch(`${baseUrl}/api/araclar/konum`).then((r) => r.json());
-    const rentable = vehicles.find(
+    const rentables = vehicles.filter(
       (v) => v.durum === 'bos' && (v.tur_adi !== 'Scooter' || Number(v.batarya_seviyesi) > 20)
     );
-    assert.ok(rentable, 'Seeded database must have at least one rentable vehicle');
+    assert.ok(rentables.length >= 2, 'Seeded database must have at least two rentable vehicles');
+    const rentable = rentables[0];
+    const secondRentable = rentables[1];
 
     // 3. Start rental via Stored Procedure
     const startRes = await fetch(`${baseUrl}/api/kiralamalar/baslat`, {
@@ -94,6 +96,17 @@ describe('Real PostgreSQL + PostGIS E2E Integration Suite', () => {
     assert.equal(startRes.status, 201);
     const started = await startRes.json();
     assert.ok(started.kiralamaId > 0);
+
+    // 3b. Attempting a second concurrent rental for the same user must fail with 409
+    const secondStartRes = await fetch(`${baseUrl}/api/kiralamalar/baslat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ aracId: secondRentable.arac_id, surusModu: 'Standart' }),
+    });
+    assert.equal(secondStartRes.status, 409);
 
     // 4. Attempt to park inside Yeşilırmak no-park zone -> must fail with 422 & rollback
     const blockedRes = await fetch(`${baseUrl}/api/kiralamalar/bitir`, {

@@ -258,11 +258,26 @@ function buildOpenApiSpec() {
           responses: { 201: { description: 'Bakiye yüklendi' } },
         },
       },
+      '/api/bakim/dusuk-batarya': {
+        get: {
+          tags: ['Vehicles'],
+          summary: 'Düşük bataryalı (<=%20) müsait scooter listesi',
+          responses: { 200: { description: 'Şarj gerektiren scooter listesi' } },
+        },
+      },
+      '/api/telemetry': {
+        post: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'IoT cihazı veya operatörden canlı GPS/batarya telemetri verisi al',
+          responses: { 200: { description: 'Telemetri kaydedildi ve SSE ile yayınlandı' } },
+        },
+      },
       '/api/admin/ozet': {
         get: {
           tags: ['Admin'],
           security: [{ bearerAuth: [] }],
-          summary: 'Filo KPI ve toplam gelir özeti',
+          summary: 'Filo KPI (müsait, rezerve, kirada, bakımda) ve toplam gelir özeti',
           responses: { 200: { description: 'KPI özeti' } },
         },
       },
@@ -274,12 +289,47 @@ function buildOpenApiSpec() {
           responses: { 201: { description: 'Araç eklendi' } },
         },
       },
+      '/api/admin/araclar/{id}/durum': {
+        patch: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Araç durumunu bos/bakim olarak güncelle (aktif rezervi temizler)',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Araç durumu güncellendi' }, 409: { description: 'Kiradaki araç değiştirilemez' } },
+        },
+      },
+      '/api/admin/araclar/{id}/sarj': {
+        post: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Scooter bataryasını %100 (veya hedef seviyeye) şarj et',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Batarya güncellendi' } },
+        },
+      },
       '/api/admin/servis': {
         get: {
           tags: ['Admin'],
           security: [{ bearerAuth: [] }],
           summary: 'Servis ekipleri rehberi ve bakım talepleri',
           responses: { 200: { description: 'Ekipler ve talepler' } },
+        },
+      },
+      '/api/admin/servis/talepler': {
+        post: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Yeni servis talebi oluştur ve aracı bakıma al',
+          responses: { 201: { description: 'Servis talebi oluşturuldu' } },
+        },
+      },
+      '/api/admin/servis/talepler/{id}': {
+        patch: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Servis talebi durumunu güncelle (tamamlanınca aracı müsait yap)',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Servis talebi güncellendi' } },
         },
       },
       '/api/admin/bolgeler': {
@@ -292,8 +342,24 @@ function buildOpenApiSpec() {
         post: {
           tags: ['Admin'],
           security: [{ bearerAuth: [] }],
-          summary: 'Yeni PostGIS Polygon bölgesi oluştur',
-          responses: { 201: { description: 'Bölge eklendi' } },
+          summary: 'Yeni PostGIS Polygon bölgesi oluştur (geometri geçerlilik doğrulamalı)',
+          responses: { 201: { description: 'Bölge eklendi' }, 400: { description: 'Geçersiz veya kesişen poligon' } },
+        },
+      },
+      '/api/admin/bolgeler/{id}': {
+        patch: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Geofence bölgesini aktifleştir/pasifleştir veya adını güncelle',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Bölge güncellendi' }, 409: { description: 'Son aktif hizmet alanı pasifleştirilemez' } },
+        },
+        delete: {
+          tags: ['Admin'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Geofence poligonunu sil',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Bölge silindi' }, 409: { description: 'Son aktif hizmet alanı silinemez' } },
         },
       },
       '/api/admin/analitik': {
@@ -334,6 +400,10 @@ function buildOpenApiSpec() {
           tags: ['Admin'],
           security: [{ bearerAuth: [] }],
           summary: 'Kalıcı PostgreSQL operasyon denetim kayıtları',
+          parameters: [
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 } },
+            { name: 'level', in: 'query', schema: { type: 'string', enum: ['info', 'success', 'warning', 'danger'] } },
+          ],
           responses: { 200: { description: 'Audit kayıt listesi' } },
         },
       },

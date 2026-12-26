@@ -120,7 +120,7 @@ INSERT INTO public.kiralama (kiralama_id, arac_id, kullanici_id, surus_modu, bas
     (4, 9,  6, 'Standart', CURRENT_TIMESTAMP - INTERVAL '6 hours',   CURRENT_TIMESTAMP - INTERVAL '6 hours' + INTERVAL '20 minutes', 175.00),
     (5, 2,  2, 'Standart', CURRENT_TIMESTAMP - INTERVAL '12 minutes', NULL, NULL),
     (6, 5,  3, 'Eko',      CURRENT_TIMESTAMP - INTERVAL '24 minutes', NULL, NULL),
-    (7, 13, 1, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '8 minutes',  NULL, NULL)
+    (7, 13, 4, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '8 minutes',  NULL, NULL)
 ON CONFLICT (kiralama_id) DO NOTHING;
 
 -- 7. Geofencing Zones in Amasya (Organic EPSG:4326 Polygons following valley & river contours)
