@@ -113,14 +113,14 @@ INSERT INTO public.kullanici (kullanici_id, ad_soyad, eposta, telefon, sifre_has
 ON CONFLICT (kullanici_id) DO NOTHING;
 
 -- 6. Sample Rentals (Completed + Active matching 'kiralandi' vehicles 2, 5, 13)
-INSERT INTO public.kiralama (kiralama_id, arac_id, kullanici_id, surus_modu, baslangic_zamani, bitis_zamani, toplam_ucret) VALUES
-    (1, 1,  1, 'Standart', CURRENT_TIMESTAMP - INTERVAL '2 days',    CURRENT_TIMESTAMP - INTERVAL '2 days' + INTERVAL '15 minutes', 140.00),
-    (2, 10, 4, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '1 day',     CURRENT_TIMESTAMP - INTERVAL '1 day' + INTERVAL '25 minutes',  210.00),
-    (3, 12, 5, 'Eko',      CURRENT_TIMESTAMP - INTERVAL '18 hours',  CURRENT_TIMESTAMP - INTERVAL '18 hours' + INTERVAL '30 minutes', 175.00),
-    (4, 9,  6, 'Standart', CURRENT_TIMESTAMP - INTERVAL '6 hours',   CURRENT_TIMESTAMP - INTERVAL '6 hours' + INTERVAL '20 minutes', 175.00),
-    (5, 2,  2, 'Standart', CURRENT_TIMESTAMP - INTERVAL '12 minutes', NULL, NULL),
-    (6, 5,  3, 'Eko',      CURRENT_TIMESTAMP - INTERVAL '24 minutes', NULL, NULL),
-    (7, 13, 4, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '8 minutes',  NULL, NULL)
+INSERT INTO public.kiralama (kiralama_id, arac_id, kullanici_id, surus_modu, baslangic_zamani, bitis_zamani, toplam_ucret, mesafe_metre, ortalama_hiz_kmh) VALUES
+    (1, 1,  1, 'Standart', CURRENT_TIMESTAMP - INTERVAL '2 days',    CURRENT_TIMESTAMP - INTERVAL '2 days' + INTERVAL '15 minutes', 140.00, 2450.00, 9.80),
+    (2, 10, 4, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '1 day',     CURRENT_TIMESTAMP - INTERVAL '1 day' + INTERVAL '25 minutes',  210.00, 5120.00, 12.29),
+    (3, 12, 5, 'Eko',      CURRENT_TIMESTAMP - INTERVAL '18 hours',  CURRENT_TIMESTAMP - INTERVAL '18 hours' + INTERVAL '30 minutes', 175.00, 4200.00, 8.40),
+    (4, 9,  6, 'Standart', CURRENT_TIMESTAMP - INTERVAL '6 hours',   CURRENT_TIMESTAMP - INTERVAL '6 hours' + INTERVAL '20 minutes', 175.00, 3380.00, 10.14),
+    (5, 2,  2, 'Standart', CURRENT_TIMESTAMP - INTERVAL '12 minutes', NULL, NULL, 0, 0),
+    (6, 5,  3, 'Eko',      CURRENT_TIMESTAMP - INTERVAL '24 minutes', NULL, NULL, 0, 0),
+    (7, 13, 4, 'Spor',     CURRENT_TIMESTAMP - INTERVAL '8 minutes',  NULL, NULL, 0, 0)
 ON CONFLICT (kiralama_id) DO NOTHING;
 
 -- 7. Geofencing Zones in Amasya (Organic EPSG:4326 Polygons following valley & river contours)

@@ -579,19 +579,19 @@
     </div>
   </div>
 
-  <!-- Kiralama Bitirme Başarı Modalı -->
+  <!-- Kiralama Bitirme Başarı & Değerlendirme Modalı -->
   <div class="modal fade" id="endRentalSuccessModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document">
       <div class="modal-content dk-modal">
         <div class="modal-header">
-          <h5 class="modal-title">Sürüş Tamamlandı</h5>
+          <h5 class="modal-title">Sürüş Özeti &amp; Değerlendirme</h5>
           <button type="button" class="close" data-dismiss="modal" aria-label="Kapat">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
         <div class="modal-body">
-          <div class="dk-summary-box">
-            <div class="row text-center">
+          <div class="dk-summary-box mb-3">
+            <div class="row text-center mb-2">
               <div class="col-4">
                 <div class="text-muted small">Kiralama</div>
                 <div class="font-weight-bold mono" id="end-kiralama-id">-</div>
@@ -605,10 +605,52 @@
                 <div class="font-weight-bold mono" style="color: var(--sky);" id="end-toplam-ucret">-</div>
               </div>
             </div>
+            <hr class="my-2">
+            <div class="row text-center small">
+              <div class="col-4">
+                <div class="text-muted">Mesafe</div>
+                <strong class="mono" id="end-mesafe-metre">0 m</strong>
+              </div>
+              <div class="col-4">
+                <div class="text-muted">Ort. Hız</div>
+                <strong class="mono" id="end-ortalama-hiz">0 km/s</strong>
+              </div>
+              <div class="col-4">
+                <div class="text-muted">Kalan Bakiye</div>
+                <strong class="mono" id="end-kalan-bakiye">-</strong>
+              </div>
+            </div>
+          </div>
+
+          <div id="ride-feedback-section">
+            <div class="small font-weight-bold mb-2">Sürüşünüzü Puanlayın</div>
+            <div class="dk-star-group mb-3" role="radiogroup" aria-label="Sürüş puanı">
+              <button type="button" class="dk-star-btn is-selected" data-star="1" aria-label="1 yıldız">★</button>
+              <button type="button" class="dk-star-btn is-selected" data-star="2" aria-label="2 yıldız">★</button>
+              <button type="button" class="dk-star-btn is-selected" data-star="3" aria-label="3 yıldız">★</button>
+              <button type="button" class="dk-star-btn is-selected" data-star="4" aria-label="4 yıldız">★</button>
+              <button type="button" class="dk-star-btn is-selected" data-star="5" aria-label="5 yıldız">★</button>
+            </div>
+            <div class="form-group mb-2">
+              <label for="feedback-issue-type" class="small">Araçta Arıza Bildir (Opsiyonel — Servis Ekibine İletilir)</label>
+              <select class="form-control form-control-sm" id="feedback-issue-type">
+                <option value="">Sorun yok</option>
+                <option value="fren">Fren gevşek / sorunlu</option>
+                <option value="lastik">Lastik inik / hasarlı</option>
+                <option value="batarya">Batarya hızlı bitiyor / şarj sorunu</option>
+                <option value="gps">GPS / kilit hatası</option>
+                <option value="genel">Diğer mekanik sorun</option>
+              </select>
+            </div>
+            <div class="form-group mb-2">
+              <textarea class="form-control form-control-sm" id="feedback-comment" rows="2" maxlength="300" placeholder="Kısa notunuz (opsiyonel)..."></textarea>
+            </div>
+            <div id="feedback-error" class="alert alert-danger d-none mt-2 mb-0" role="alert"></div>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="dk-btn dk-btn--primary btn-block" id="close-end-rental-btn">Tamam</button>
+          <button type="button" class="dk-btn dk-btn--ghost" id="close-end-rental-btn">Kapat</button>
+          <button type="button" class="dk-btn dk-btn--primary" id="submit-feedback-btn">Değerlendirmeyi Gönder</button>
         </div>
       </div>
     </div>

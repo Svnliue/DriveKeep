@@ -58,6 +58,9 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
         K.baslangic_zamani,
         K.bitis_zamani,
         K.toplam_ucret,
+        COALESCE(K.mesafe_metre, 0) AS mesafe_metre,
+        COALESCE(K.ortalama_hiz_kmh, 0) AS ortalama_hiz_kmh,
+        SD.puan AS degerlendirme_puani,
         EXTRACT(EPOCH FROM (K.bitis_zamani - K.baslangic_zamani)) AS sure_saniye,
         FM.dakika_ucreti,
         FM.acilis_ucreti
@@ -65,6 +68,7 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
       JOIN public.kullanici U ON K.kullanici_id = U.kullanici_id
       JOIN public.arac A ON K.arac_id = A.arac_id
       JOIN public.fiyatlandirmamodelleri FM ON A.fiyat_model_id = FM.model_id
+      LEFT JOIN public.surus_degerlendirmeleri SD ON SD.kiralama_id = K.kiralama_id
       ${whereClause}
       ORDER BY K.bitis_zamani DESC
       LIMIT $1;
@@ -83,6 +87,12 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
       return {
         ...rental,
         sure_dakika: sureDakika,
+        mesafe_metre: Number(rental.mesafe_metre || 0),
+        ortalama_hiz_kmh: Number(rental.ortalama_hiz_kmh || 0),
+        degerlendirme_puani:
+          rental.degerlendirme_puani !== null && rental.degerlendirme_puani !== undefined
+            ? Number(rental.degerlendirme_puani)
+            : null,
         toplam_ucret: Number(calculatedTotal.toFixed(2)),
         tahmini_fiyat: formatPriceTL(calculatedTotal),
       };
@@ -177,6 +187,8 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
 
     let rentalData;
     let kalanBakiye = null;
+    let mesafeMetre = 0;
+    let ortalamaHizKmh;
 
     try {
       await client.query('BEGIN');
@@ -236,6 +248,40 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
           `INSERT INTO public.konumtakip (arac_id, geometri)
            VALUES ($1, public.ST_SetSRID(public.ST_MakePoint($2, $3), 4326))`,
           [Number(rentalData.arac_id), coords.lon, coords.lat]
+        );
+      }
+
+      // Compute real trip distance via PostGIS ST_Length(ST_MakeLine(...)::geography)
+      const distRes = await client.query(
+        `SELECT COALESCE(
+           ROUND(
+             public.ST_Length(
+               public.ST_MakeLine(geometri ORDER BY zaman_damgasi ASC)::geography
+             )::NUMERIC,
+             2
+           ),
+           0
+         ) AS mesafe_metre
+         FROM public.konumtakip
+         WHERE arac_id = $1
+           AND zaman_damgasi >= $2::timestamptz - INTERVAL '5 seconds'
+           AND zaman_damgasi <= $3::timestamptz + INTERVAL '5 seconds'`,
+        [Number(rentalData.arac_id), rentalData.baslangic_zamani, rentalData.bitis_zamani]
+      );
+      if (distRes.rows && distRes.rows.length > 0 && distRes.rows[0].mesafe_metre !== undefined) {
+        mesafeMetre = Math.max(0, Number(distRes.rows[0].mesafe_metre || 0));
+      }
+      const elapsedHours = Math.max(
+        1 / 60,
+        (new Date(rentalData.bitis_zamani) - new Date(rentalData.baslangic_zamani)) / 3_600_000
+      );
+      ortalamaHizKmh =
+        mesafeMetre > 0 ? Number(Math.min(45, (mesafeMetre / 1000) / elapsedHours).toFixed(2)) : 0;
+
+      if (mesafeMetre > 0) {
+        await client.query(
+          'UPDATE public.kiralama SET mesafe_metre = $1, ortalama_hiz_kmh = $2 WHERE kiralama_id = $3',
+          [mesafeMetre, ortalamaHizKmh, Number(rentalData.kiralama_id)]
         );
       }
 
@@ -315,6 +361,8 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
       kiralamaId: Number(rentalData.kiralama_id),
       aracId: Number(rentalData.arac_id),
       sureDakika,
+      mesafeMetre,
+      ortalamaHizKmh,
       toplamUcret:
         rentalData.toplam_ucret !== null && rentalData.toplam_ucret !== undefined
           ? formatPriceTL(rentalData.toplam_ucret)
@@ -335,16 +383,148 @@ function createRentalsRouter(db, { authenticate, realtimeHub = null, opsEventLog
       opsEventLog.record(
         'rental:ended',
         'success',
-        `Kiralama #${responsePayload.kiralamaId} (Araç #${responsePayload.aracId}) sonlandırıldı (${sureDakika} dk · ${responsePayload.toplamUcret || '0.00 TL'}).`,
+        `Kiralama #${responsePayload.kiralamaId} (Araç #${responsePayload.aracId}) sonlandırıldı (${sureDakika} dk · ${Math.round(mesafeMetre)} m · ${responsePayload.toplamUcret || '0.00 TL'}).`,
         {
           kiralamaId: responsePayload.kiralamaId,
           aracId: responsePayload.aracId,
           sureDakika,
+          mesafeMetre,
         }
       );
     }
 
     res.json(responsePayload);
+  });
+
+  const RIDER_ISSUE_TYPES = new Set(['batarya', 'fren', 'lastik', 'gps', 'genel']);
+
+  // POST /api/kiralamalar/:id/degerlendir - Submit 1-5 star rating & optional vehicle issue report
+  router.post('/:id/degerlendir', authenticate, async (req, res) => {
+    const kiralamaId = parsePositiveInt(req.params.id);
+    const body = req.body || {};
+    const puan = parsePositiveInt(body.puan);
+    const yorum = typeof body.yorum === 'string' ? body.yorum.trim().slice(0, 300) : '';
+    const rawIssue = typeof body.arizaTipi === 'string' ? body.arizaTipi.trim() : '';
+    const arizaTipi = rawIssue ? rawIssue : null;
+
+    if (!kiralamaId) {
+      throw new HttpError(400, 'Geçerli bir Kiralama ID gereklidir.');
+    }
+    if (!puan || puan < 1 || puan > 5) {
+      throw new HttpError(400, 'Sürüş puanı 1 ile 5 arasında tam sayı olmalıdır.');
+    }
+    if (arizaTipi && !RIDER_ISSUE_TYPES.has(arizaTipi)) {
+      throw new HttpError(400, 'Geçersiz arıza tipi seçimi.');
+    }
+
+    const client =
+      typeof db.getClient === 'function'
+        ? await db.getClient()
+        : { query: db.query.bind(db), release() {} };
+
+    let feedbackRow;
+    let createdTicket = null;
+    let vehicleId;
+
+    try {
+      await client.query('BEGIN');
+
+      const rentalRes = await client.query(
+        'SELECT kiralama_id, arac_id, kullanici_id, bitis_zamani FROM public.kiralama WHERE kiralama_id = $1',
+        [kiralamaId]
+      );
+      if (rentalRes.rows.length === 0) {
+        throw new HttpError(404, 'Kiralama kaydı bulunamadı.');
+      }
+
+      const rental = rentalRes.rows[0];
+      const isAdmin = req.user.rol === 'admin';
+      if (!isAdmin && Number(rental.kullanici_id) !== req.user.kullaniciId) {
+        throw new HttpError(403, 'Yalnızca kendi sürüşünüzü değerlendirebilirsiniz.');
+      }
+      if (rental.bitis_zamani === null) {
+        throw new HttpError(409, 'Devam eden bir sürüş bitirilmeden değerlendirilemez.');
+      }
+
+      vehicleId = Number(rental.arac_id);
+
+      const inserted = await client.query(
+        `INSERT INTO public.surus_degerlendirmeleri (kiralama_id, kullanici_id, arac_id, puan, yorum, ariza_tipi)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING degerlendirme_id, kiralama_id, arac_id, puan, yorum, ariza_tipi, olusturulma_zamani`,
+        [kiralamaId, Number(rental.kullanici_id), vehicleId, puan, yorum || null, arizaTipi]
+      );
+      feedbackRow = inserted.rows[0];
+
+      // Auto-create a maintenance service ticket if rider reported a vehicle defect
+      if (arizaTipi) {
+        const teamKeyword =
+          arizaTipi === 'batarya' ? '%batarya%' : arizaTipi === 'gps' ? '%gps%' : '%mekanik%';
+        const teamRes = await client.query(
+          `SELECT ekip_id
+           FROM public.servis_ekipleri
+           WHERE aktif = TRUE
+           ORDER BY CASE WHEN LOWER(ekip_adi) LIKE $1 OR LOWER(uzmanlik) LIKE $1 THEN 0 ELSE 1 END, ekip_id ASC
+           LIMIT 1`,
+          [teamKeyword]
+        );
+        const ekipId = teamRes.rows[0] ? Number(teamRes.rows[0].ekip_id) : null;
+        const oncelik = arizaTipi === 'fren' || arizaTipi === 'batarya' ? 'kritik' : 'orta';
+        const ticketDesc = yorum
+          ? `Kullanıcı Bildirimi (Kiralama #${kiralamaId}): ${yorum}`
+          : `Kullanıcı Bildirimi (Kiralama #${kiralamaId}): ${arizaTipi} arızası raporlandı.`;
+
+        const ticketRes = await client.query(
+          `INSERT INTO public.servis_talepleri (arac_id, ekip_id, ariza_tipi, oncelik, durum, aciklama)
+           VALUES ($1, $2, $3, $4, 'acik', $5)
+           RETURNING talep_id, arac_id, ekip_id, ariza_tipi, oncelik, durum`,
+          [vehicleId, ekipId, arizaTipi, oncelik, ticketDesc.slice(0, 300)]
+        );
+        createdTicket = ticketRes.rows[0] || null;
+
+        await client.query(
+          `UPDATE public.arac
+           SET durum = 'bakim', rezerve_kullanici_id = NULL, rezerve_bitis_zamani = NULL
+           WHERE arac_id = $1 AND durum IN ('bos', 'rezerve')`,
+          [vehicleId]
+        );
+      }
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      if (err && err.code === '23505') {
+        throw new HttpError(409, 'Bu sürüş daha önce değerlendirilmiş.');
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    if (createdTicket) {
+      if (opsEventLog) {
+        opsEventLog.record(
+          'rider:issue_reported',
+          'warning',
+          `Kullanıcı Arıza Bildirimi: Araç #${vehicleId} için '${arizaTipi}' arızası bildirildi (Servis #${createdTicket.talep_id}).`,
+          { kiralamaId, aracId: vehicleId, talepId: Number(createdTicket.talep_id), arizaTipi }
+        );
+      }
+      if (realtimeHub) {
+        realtimeHub.broadcast('fleet:updated', {
+          action: 'rider_issue_reported',
+          aracId: vehicleId,
+        });
+      }
+    }
+
+    res.status(201).json({
+      message: createdTicket
+        ? 'Değerlendirmeniz ve arıza bildiriminiz kaydedildi; servis ekibine iletildi.'
+        : 'Sürüş değerlendirmeniz kaydedildi. Teşekkürler!',
+      degerlendirme: feedbackRow,
+      servisTalebi: createdTicket,
+    });
   });
 
   return router;

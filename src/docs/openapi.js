@@ -238,8 +238,17 @@ function buildOpenApiSpec() {
         post: {
           tags: ['Rentals'],
           security: [{ bearerAuth: [] }],
-          summary: 'Geofence & cüzdan kontrollü atomik kiralama bitirme',
+          summary: 'Geofence, PostGIS ST_Length mesafe ve cüzdan kontrollü atomik kiralama bitirme',
           responses: { 200: { description: 'Kiralama bitirildi' }, 422: { description: 'Yasak park / hizmet alanı dışı' } },
+        },
+      },
+      '/api/kiralamalar/{id}/degerlendir': {
+        post: {
+          tags: ['Rentals'],
+          security: [{ bearerAuth: [] }],
+          summary: 'Tamamlanan sürüşü 1–5 yıldızla puanla ve opsiyonel araç arızası bildir (otomatik servis talebi açar)',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 201: { description: 'Değerlendirme kaydedildi' }, 409: { description: 'Daha önce değerlendirilmiş' } },
         },
       },
       '/api/cuzdan': {
