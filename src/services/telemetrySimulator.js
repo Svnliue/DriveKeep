@@ -1,5 +1,6 @@
 const { advanceAlongRoad } = require('./amasyaRoadGraph');
 const { createAlertAutomation } = require('./alertAutomation');
+const { checkPointGeofence } = require('../utils/geofence');
 const { formatPriceTL } = require('../utils/validation');
 
 const BATTERY_DRAIN_BY_MODE = {
@@ -193,6 +194,7 @@ function createTelemetrySimulator({
           K.surus_modu,
           U.ad_soyad,
           U.bakiye,
+          FM.dakika_ucreti,
           ROUND(
             FM.acilis_ucreti + (
               GREATEST(1, CEIL(GREATEST(0, EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - K.baslangic_zamani))) / 60.0))
@@ -304,6 +306,52 @@ function createTelemetrySimulator({
         updates.push(eventPayload);
         if (realtimeHub) {
           realtimeHub.broadcast('vehicle:updated', eventPayload);
+
+          // Live in-ride advisory: low-speed geofence zone & low remaining balance (user-scoped)
+          if (vehicle.kullanici_id) {
+            const geofence = await checkPointGeofence(db, next.lat, next.lon).catch(() => null);
+            const slowZone =
+              geofence && Array.isArray(geofence.matchedZones)
+                ? geofence.matchedZones.find((z) => z.bolge_tipi === 'dusuk_hiz')
+                : null;
+            const hasBalanceData =
+              vehicle.bakiye !== undefined &&
+              vehicle.bakiye !== null &&
+              vehicle.tahmini_ucret !== undefined &&
+              vehicle.tahmini_ucret !== null;
+            const perMinFee = Number(vehicle.dakika_ucreti || 0);
+            const remainingBalance = hasBalanceData
+              ? Math.max(0, Number((Number(vehicle.bakiye) - Number(vehicle.tahmini_ucret)).toFixed(2)))
+              : null;
+            const remainingMinutes =
+              remainingBalance !== null && perMinFee > 0
+                ? Math.floor(remainingBalance / perMinFee)
+                : null;
+            const lowBalanceWarning = remainingMinutes !== null && remainingMinutes <= 3;
+            const active = Boolean(slowZone || lowBalanceWarning);
+
+            realtimeHub.broadcast(
+              'ride:advisory',
+              {
+                kiralamaId: Number(vehicle.kiralama_id),
+                aracId,
+                model: vehicle.model,
+                active,
+                lowSpeedZone: slowZone
+                  ? {
+                      ad: slowZone.bolge_adi,
+                      maxSpeedKmh: geofence.maxSpeedKmh || Number(slowZone.max_hiz_kmh || 12),
+                    }
+                  : null,
+                lowBalanceWarning,
+                remainingBalance,
+                remainingBalanceTL: remainingBalance !== null ? formatPriceTL(remainingBalance) : null,
+                remainingMinutes,
+                timestamp: new Date().toISOString(),
+              },
+              { userId: Number(vehicle.kullanici_id), includeAdmins: false }
+            );
+          }
         }
       }
 
