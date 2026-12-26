@@ -295,19 +295,21 @@ export function buildPopupHtml(vehicle) {
 
   let footerBlock;
   if (isReserved) {
-    const remainingMin = vehicle.rezerve_bitis_zamani
-      ? Math.max(1, Math.ceil((new Date(vehicle.rezerve_bitis_zamani) - Date.now()) / 60000))
+    const untilMs = vehicle.rezerve_bitis_zamani ? new Date(vehicle.rezerve_bitis_zamani).getTime() : NaN;
+    const remainingMin = Number.isFinite(untilMs)
+      ? Math.max(1, Math.ceil((untilMs - Date.now()) / 60000))
       : 10;
+    const countdownAttr = Number.isFinite(untilMs) ? ` data-reserve-until="${untilMs}"` : '';
     if (isOwnReservation) {
       footerBlock = `
-        <div class="dk-popup-status dk-popup-status--warn mb-2">Sizin için ayrıldı · ${remainingMin} dk kaldı</div>
+        <div class="dk-popup-status dk-popup-status--warn mb-2">Sizin için ayrıldı · <span class="mono"${countdownAttr}>${remainingMin} dk</span></div>
         <div class="d-flex flex-column" style="gap: 6px;">
           <button type="button" class="dk-btn dk-btn--primary btn-block rent-vehicle-btn" data-arac-id="${safeId}">Kiralamayı Başlat</button>
           <button type="button" class="dk-btn dk-btn--ghost btn-block cancel-reserve-btn" data-arac-id="${safeId}">Rezervi İptal Et</button>
         </div>
       `;
     } else {
-      footerBlock = `<div class="dk-popup-status dk-popup-status--warn">Rezerve edildi (${remainingMin} dk)</div>`;
+      footerBlock = `<div class="dk-popup-status dk-popup-status--warn">Rezerve edildi (<span class="mono"${countdownAttr}>${remainingMin} dk</span>)</div>`;
     }
   } else if (!isRented && !isInMaintenance && !isLow) {
     footerBlock = `

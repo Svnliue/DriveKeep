@@ -29,6 +29,9 @@ import {
   openRentalModal,
   confirmRentalModal,
   confirmEndRental,
+  setFeedbackStarSelection,
+  submitRentalFeedback,
+  tickLiveRentalCounters,
   reserveVehicle,
   cancelVehicleReservation,
   loadDashboardData,
@@ -156,6 +159,13 @@ function initEventListeners() {
   document.getElementById('close-end-rental-btn').addEventListener('click', () => {
     $('#endRentalSuccessModal').modal('hide');
   });
+  document.querySelectorAll('.dk-star-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setFeedbackStarSelection(Number(btn.getAttribute('data-star'))));
+  });
+  const submitFeedbackBtn = document.getElementById('submit-feedback-btn');
+  if (submitFeedbackBtn) {
+    submitFeedbackBtn.addEventListener('click', () => submitRentalFeedback(refreshAll));
+  }
 
   document.getElementById('toggle-zones-switch').addEventListener('change', (e) => {
     if (e.target.checked) {
@@ -315,6 +325,7 @@ async function bootstrap() {
     onFleetRefresh: refreshAll,
   });
 
+  setInterval(tickLiveRentalCounters, 1000);
   setInterval(loadDashboardData, 30000);
 }
 

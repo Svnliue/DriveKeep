@@ -76,6 +76,98 @@ export function openEndRentalModal(kiralamaId, aracId, sureDakika) {
   $('#confirmEndRentalModal').modal('show');
 }
 
+let lastEndedRentalId = null;
+let selectedFeedbackStars = 5;
+
+function formatDistanceLabel(meters) {
+  const m = Math.max(0, Math.round(Number(meters || 0)));
+  if (m >= 1000) return `${(m / 1000).toFixed(2)} km`;
+  return `${m} m`;
+}
+
+function formatClock(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds || 0)));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+export function setFeedbackStarSelection(stars) {
+  selectedFeedbackStars = Math.min(5, Math.max(1, Number(stars) || 5));
+  document.querySelectorAll('.dk-star-btn').forEach((btn) => {
+    const val = Number(btn.getAttribute('data-star'));
+    btn.classList.toggle('is-selected', val <= selectedFeedbackStars);
+  });
+}
+
+export async function submitRentalFeedback(onChanged) {
+  if (!lastEndedRentalId) {
+    $('#endRentalSuccessModal').modal('hide');
+    return;
+  }
+  clearBoxError('feedback-error');
+  const issueEl = document.getElementById('feedback-issue-type');
+  const commentEl = document.getElementById('feedback-comment');
+  const submitBtn = document.getElementById('submit-feedback-btn');
+  if (submitBtn) submitBtn.disabled = true;
+
+  try {
+    const res = await apiFetch(`/kiralamalar/${lastEndedRentalId}/degerlendir`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        puan: selectedFeedbackStars,
+        arizaTipi: issueEl ? issueEl.value : '',
+        yorum: commentEl ? commentEl.value.trim() : '',
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showBoxError('feedback-error', data.message || 'Değerlendirme gönderilemedi.');
+      return;
+    }
+
+    showToast(data.message || 'Değerlendirmeniz kaydedildi!', 'success');
+    lastEndedRentalId = null;
+    $('#endRentalSuccessModal').modal('hide');
+    if (onChanged) await onChanged();
+  } catch {
+    showBoxError('feedback-error', 'Sunucuya bağlanılamadı.');
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+export function tickLiveRentalCounters() {
+  const now = Date.now();
+  document.querySelectorAll('[data-live-start]').forEach((durCell) => {
+    const startMs = Number(durCell.getAttribute('data-live-start'));
+    if (!Number.isFinite(startMs)) return;
+    const elapsedSec = Math.max(0, Math.floor((now - startMs) / 1000));
+    durCell.textContent = formatClock(elapsedSec);
+
+    const row = durCell.closest('tr');
+    const priceCell = row ? row.querySelector('[data-live-open-fee]') : null;
+    if (priceCell) {
+      const openFee = Number(priceCell.getAttribute('data-live-open-fee'));
+      const minFee = Number(priceCell.getAttribute('data-live-min-fee'));
+      if (Number.isFinite(openFee) && Number.isFinite(minFee)) {
+        const billableMin = Math.max(1, Math.ceil(elapsedSec / 60));
+        priceCell.textContent = `${(openFee + billableMin * minFee).toFixed(2)} TL`;
+      }
+    }
+  });
+
+  document.querySelectorAll('[data-reserve-until]').forEach((el) => {
+    const untilMs = Number(el.getAttribute('data-reserve-until'));
+    if (!Number.isFinite(untilMs)) return;
+    const remSec = Math.max(0, Math.floor((untilMs - now) / 1000));
+    el.textContent = remSec > 0 ? formatClock(remSec) : 'Süresi doldu';
+  });
+}
+
 export async function confirmEndRental(onChanged) {
   if (!state.pendingRentalData) return;
   clearBoxError('end-rental-error');
@@ -107,9 +199,23 @@ export async function confirmEndRental(onChanged) {
     }
 
     $('#confirmEndRentalModal').modal('hide');
+    lastEndedRentalId = data.kiralamaId;
     document.getElementById('end-kiralama-id').textContent = `#${data.kiralamaId}`;
     document.getElementById('end-sure-dakika').textContent = `${data.sureDakika} dk`;
     document.getElementById('end-toplam-ucret').textContent = data.toplamUcret || '-';
+    const distEl = document.getElementById('end-mesafe-metre');
+    if (distEl) distEl.textContent = formatDistanceLabel(data.mesafeMetre);
+    const speedEl = document.getElementById('end-ortalama-hiz');
+    if (speedEl) speedEl.textContent = `${Number(data.ortalamaHizKmh || 0).toFixed(1)} km/s`;
+    const balEl = document.getElementById('end-kalan-bakiye');
+    if (balEl) balEl.textContent = data.kalanBakiye || '-';
+
+    clearBoxError('feedback-error');
+    setFeedbackStarSelection(5);
+    const issueEl = document.getElementById('feedback-issue-type');
+    if (issueEl) issueEl.value = '';
+    const commentEl = document.getElementById('feedback-comment');
+    if (commentEl) commentEl.value = '';
     $('#endRentalSuccessModal').modal('show');
 
     state.pendingRentalData = null;
@@ -197,7 +303,10 @@ export async function loadDashboardData() {
 
         const left = document.createElement('div');
         left.className = 'dk-list-main';
-        left.textContent = `${cleanModelName(rental.kiralanan_arac)} (#${rental.arac_id})`;
+        const distPart =
+          Number(rental.mesafe_metre) > 0 ? ` · ${formatDistanceLabel(rental.mesafe_metre)}` : '';
+        const starPart = rental.degerlendirme_puani ? ` · ★${rental.degerlendirme_puani}` : '';
+        left.textContent = `${cleanModelName(rental.kiralanan_arac)} (#${rental.arac_id})${distPart}${starPart}`;
 
         const right = document.createElement('span');
         right.className = 'dk-list-sub mono';
@@ -254,10 +363,20 @@ export async function loadDashboardData() {
 
         const durCell = row.insertCell();
         durCell.className = 'mono';
-        durCell.textContent = `${rental.sure_dakika || 1} dk`;
+        const startMs = rental.baslangic_zamani ? new Date(rental.baslangic_zamani).getTime() : NaN;
+        if (Number.isFinite(startMs)) {
+          durCell.setAttribute('data-live-start', String(startMs));
+          durCell.textContent = formatClock((Date.now() - startMs) / 1000);
+        } else {
+          durCell.textContent = `${rental.sure_dakika || 1} dk`;
+        }
 
         const priceCell = row.insertCell();
         priceCell.className = 'mono font-weight-bold';
+        if (rental.acilis_ucreti !== undefined && rental.dakika_ucreti !== undefined) {
+          priceCell.setAttribute('data-live-open-fee', String(rental.acilis_ucreti));
+          priceCell.setAttribute('data-live-min-fee', String(rental.dakika_ucreti));
+        }
         priceCell.textContent = rental.tahmini_fiyat || '0.00 TL';
 
         const actionCell = row.insertCell();
