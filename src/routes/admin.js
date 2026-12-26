@@ -275,6 +275,249 @@ function createAdminRouter(
     res.json({ count: events.length, events });
   });
 
+  // GET /api/admin/tarifeler - List pricing models
+  router.get('/tarifeler', async (req, res) => {
+    const { rows } = await db.query(`
+      SELECT model_id, model_adi, acilis_ucreti, dakika_ucreti
+      FROM public.fiyatlandirmamodelleri
+      ORDER BY model_id ASC
+    `);
+    res.json(
+      rows.map((r) => ({
+        model_id: Number(r.model_id),
+        model_adi: r.model_adi,
+        acilis_ucreti: Number(r.acilis_ucreti),
+        dakika_ucreti: Number(r.dakika_ucreti),
+      }))
+    );
+  });
+
+  // PATCH /api/admin/tarifeler/:id - Update opening and per-minute fees
+  router.patch('/tarifeler/:id', async (req, res) => {
+    const modelId = parsePositiveInt(req.params.id);
+    const body = req.body || {};
+    const acilis = Number(body.acilisUcreti);
+    const dakika = Number(body.dakikaUcreti);
+
+    if (!modelId) {
+      throw new HttpError(400, 'Geçersiz tarife ID.');
+    }
+    if (!Number.isFinite(acilis) || acilis < 0 || acilis > 500) {
+      throw new HttpError(400, 'Açılış ücreti 0 ile 500 TL arasında olmalıdır.');
+    }
+    if (!Number.isFinite(dakika) || dakika < 0 || dakika > 200) {
+      throw new HttpError(400, 'Dakika ücreti 0 ile 200 TL arasında olmalıdır.');
+    }
+
+    const updated = await db.query(
+      `UPDATE public.fiyatlandirmamodelleri
+       SET acilis_ucreti = $1, dakika_ucreti = $2
+       WHERE model_id = $3
+       RETURNING model_id, model_adi, acilis_ucreti, dakika_ucreti`,
+      [Number(acilis.toFixed(2)), Number(dakika.toFixed(2)), modelId]
+    );
+    if (updated.rows.length === 0) {
+      throw new HttpError(404, 'Fiyatlandırma modeli bulunamadı.');
+    }
+
+    const row = updated.rows[0];
+    if (realtimeHub) {
+      realtimeHub.broadcast('fleet:updated', { action: 'pricing_updated', modelId });
+    }
+    if (opsEventLog) {
+      opsEventLog.record(
+        'pricing:updated',
+        'info',
+        `Tarife güncellendi: ${row.model_adi} (Açılış ${formatPriceTL(row.acilis_ucreti)}, Dakika ${formatPriceTL(row.dakika_ucreti)}).`,
+        { modelId }
+      );
+    }
+
+    res.json({
+      message: 'Tarife ücretleri güncellendi.',
+      tarife: {
+        model_id: Number(row.model_id),
+        model_adi: row.model_adi,
+        acilis_ucreti: Number(row.acilis_ucreti),
+        dakika_ucreti: Number(row.dakika_ucreti),
+      },
+    });
+  });
+
+  // GET /api/admin/kuponlar - List all promo codes
+  router.get('/kuponlar', async (req, res) => {
+    const { rows } = await db.query(`
+      SELECT kod_id, kod, tutar, kullanim_limiti, kullanim_sayisi, aktif, olusturulma_zamani
+      FROM public.promosyon_kodlari
+      ORDER BY kod_id DESC
+    `);
+    res.json(
+      rows.map((r) => ({
+        ...r,
+        kod_id: Number(r.kod_id),
+        tutar: Number(r.tutar),
+        kullanim_limiti: Number(r.kullanim_limiti),
+        kullanim_sayisi: Number(r.kullanim_sayisi),
+      }))
+    );
+  });
+
+  // POST /api/admin/kuponlar - Create a new promotional code
+  router.post('/kuponlar', async (req, res) => {
+    const body = req.body || {};
+    const kod = typeof body.kod === 'string' ? body.kod.trim().toUpperCase() : '';
+    const tutar = Number(body.tutar);
+    const kullanimLimiti = body.kullanimLimiti !== undefined ? parsePositiveInt(body.kullanimLimiti) : 100;
+
+    if (!/^[A-Z0-9_-]{3,32}$/.test(kod)) {
+      throw new HttpError(400, 'Kupon kodu 3–32 karakter (A-Z, 0-9, -, _) olmalıdır.');
+    }
+    if (!Number.isFinite(tutar) || tutar < 5 || tutar > 1000) {
+      throw new HttpError(400, 'Kupon tutarı 5 TL ile 1000 TL arasında olmalıdır.');
+    }
+    if (!kullanimLimiti || kullanimLimiti > 10000) {
+      throw new HttpError(400, 'Kullanım limiti 1 ile 10000 arasında olmalıdır.');
+    }
+
+    const inserted = await db.query(
+      `INSERT INTO public.promosyon_kodlari (kod, tutar, kullanim_limiti, aktif)
+       VALUES ($1, $2, $3, TRUE)
+       RETURNING kod_id, kod, tutar, kullanim_limiti, kullanim_sayisi, aktif, olusturulma_zamani`,
+      [kod, Number(tutar.toFixed(2)), kullanimLimiti]
+    );
+
+    const row = inserted.rows[0];
+    if (opsEventLog) {
+      opsEventLog.record(
+        'coupon:created',
+        'info',
+        `Yeni promosyon kodu oluşturuldu: ${row.kod} (${formatPriceTL(row.tutar)}, limit ${row.kullanim_limiti}).`,
+        { kodId: Number(row.kod_id), kod: row.kod }
+      );
+    }
+
+    res.status(201).json({
+      message: `${row.kod} promosyon kodu oluşturuldu.`,
+      kupon: {
+        ...row,
+        kod_id: Number(row.kod_id),
+        tutar: Number(row.tutar),
+        kullanim_limiti: Number(row.kullanim_limiti),
+        kullanim_sayisi: Number(row.kullanim_sayisi),
+      },
+    });
+  });
+
+  // PATCH /api/admin/kuponlar/:id - Toggle promo code active status
+  router.patch('/kuponlar/:id', async (req, res) => {
+    const kodId = parsePositiveInt(req.params.id);
+    const body = req.body || {};
+    if (!kodId) {
+      throw new HttpError(400, 'Geçersiz kupon ID.');
+    }
+    if (typeof body.aktif !== 'boolean') {
+      throw new HttpError(400, "'aktif' alanı boolean olmalıdır.");
+    }
+
+    const updated = await db.query(
+      `UPDATE public.promosyon_kodlari
+       SET aktif = $1
+       WHERE kod_id = $2
+       RETURNING kod_id, kod, tutar, kullanim_limiti, kullanim_sayisi, aktif`,
+      [body.aktif, kodId]
+    );
+    if (updated.rows.length === 0) {
+      throw new HttpError(404, 'Promosyon kodu bulunamadı.');
+    }
+
+    res.json({
+      message: `Promosyon kodu ${body.aktif ? 'aktifleştirildi' : 'pasifleştirildi'}.`,
+      kupon: updated.rows[0],
+    });
+  });
+
+  // GET /api/admin/kullanicilar - List registered users with balances & active status
+  router.get('/kullanicilar', async (req, res) => {
+    const { rows } = await db.query(`
+      SELECT
+        U.kullanici_id,
+        U.ad_soyad,
+        U.eposta,
+        U.telefon,
+        U.rol,
+        U.bakiye,
+        U.aktif,
+        U.olusturulma_zamani,
+        COUNT(K.kiralama_id)::INTEGER AS toplam_surus
+      FROM public.kullanici U
+      LEFT JOIN public.kiralama K ON K.kullanici_id = U.kullanici_id
+      GROUP BY U.kullanici_id
+      ORDER BY U.kullanici_id ASC
+    `);
+    res.json(
+      rows.map((u) => ({
+        ...u,
+        kullanici_id: Number(u.kullanici_id),
+        bakiye: Number(u.bakiye),
+        bakiye_tl: formatPriceTL(u.bakiye),
+        toplam_surus: Number(u.toplam_surus || 0),
+      }))
+    );
+  });
+
+  // PATCH /api/admin/kullanicilar/:id - Suspend/activate user or change role
+  router.patch('/kullanicilar/:id', async (req, res) => {
+    const targetId = parsePositiveInt(req.params.id);
+    const body = req.body || {};
+    if (!targetId) {
+      throw new HttpError(400, 'Geçersiz Kullanıcı ID.');
+    }
+
+    const existing = await db.query(
+      'SELECT kullanici_id, ad_soyad, eposta, rol, aktif FROM public.kullanici WHERE kullanici_id = $1',
+      [targetId]
+    );
+    if (existing.rows.length === 0) {
+      throw new HttpError(404, 'Kullanıcı bulunamadı.');
+    }
+
+    const current = existing.rows[0];
+    const nextAktif = typeof body.aktif === 'boolean' ? body.aktif : current.aktif;
+    const nextRol =
+      body.rol === 'user' || body.rol === 'admin' ? body.rol : current.rol;
+
+    if (targetId === req.user.kullaniciId && (!nextAktif || nextRol !== 'admin')) {
+      throw new HttpError(400, 'Kendi admin hesabınızı askıya alamaz veya rolünüzü düşüremezsiniz.');
+    }
+
+    const updated = await db.query(
+      `UPDATE public.kullanici
+       SET aktif = $1, rol = $2
+       WHERE kullanici_id = $3
+       RETURNING kullanici_id, ad_soyad, eposta, telefon, rol, bakiye, aktif`,
+      [nextAktif, nextRol, targetId]
+    );
+
+    const row = updated.rows[0];
+    if (opsEventLog) {
+      opsEventLog.record(
+        'admin:user_updated',
+        nextAktif ? 'info' : 'warning',
+        `Kullanıcı güncellendi: ${row.ad_soyad} (#${targetId}) — Rol: ${row.rol}, Durum: ${row.aktif ? 'Aktif' : 'Askıda'}.`,
+        { kullaniciId: targetId, rol: row.rol, aktif: row.aktif }
+      );
+    }
+
+    res.json({
+      message: 'Kullanıcı hesabı güncellendi.',
+      kullanici: {
+        ...row,
+        kullanici_id: Number(row.kullanici_id),
+        bakiye: Number(row.bakiye),
+      },
+    });
+  });
+
   return router;
 }
 
