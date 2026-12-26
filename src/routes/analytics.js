@@ -21,9 +21,9 @@ function createAnalyticsRouter(db, { authenticate, requireRole }) {
   const router = express.Router();
   router.use(authenticate, requireRole('admin'));
 
-  // GET /api/admin/analitik - Daily revenue, hourly demand, top vehicles & heatmap hotspots
+  // GET /api/admin/analitik - Daily revenue, hourly demand, top vehicles, ratings & heatmap hotspots
   router.get('/', async (req, res) => {
-    const [dailyRes, hourlyRes, topVehiclesRes, heatmapRes] = await Promise.all([
+    const [dailyRes, hourlyRes, topVehiclesRes, heatmapRes, ratingsRes] = await Promise.all([
       db.query(`
         SELECT
           TO_CHAR(baslangic_zamani AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS gun,
@@ -66,7 +66,18 @@ function createAnalyticsRouter(db, { authenticate, requireRole }) {
         ORDER BY weight DESC
         LIMIT 80
       `),
+      db
+        .query(`
+          SELECT
+            COUNT(*)::INTEGER AS toplam_degerlendirme,
+            COALESCE(ROUND(AVG(puan)::NUMERIC, 2), 0)::NUMERIC(4, 2) AS ortalama_puan,
+            COUNT(*) FILTER (WHERE ariza_tipi IS NOT NULL)::INTEGER AS bildirilen_ariza
+          FROM public.surus_degerlendirmeleri
+        `)
+        .catch(() => ({ rows: [{ toplam_degerlendirme: 0, ortalama_puan: 0, bildirilen_ariza: 0 }] })),
     ]);
+
+    const ratingRow = ratingsRes.rows && ratingsRes.rows[0] ? ratingsRes.rows[0] : {};
 
     res.json({
       daily: dailyRes.rows
@@ -92,6 +103,11 @@ function createAnalyticsRouter(db, { authenticate, requireRole }) {
         lon: Number(r.lon),
         weight: Number(r.weight),
       })),
+      ratingSummary: {
+        toplamDegerlendirme: Number(ratingRow.toplam_degerlendirme || 0),
+        ortalamaPuan: Number(ratingRow.ortalama_puan || 0),
+        bildirilenAriza: Number(ratingRow.bildirilen_ariza || 0),
+      },
     });
   });
 
@@ -112,6 +128,8 @@ function createAnalyticsRouter(db, { authenticate, requireRole }) {
         K.surus_modu,
         K.baslangic_zamani,
         K.bitis_zamani,
+        COALESCE(K.mesafe_metre, 0)::NUMERIC(10, 2) AS mesafe_metre,
+        COALESCE(K.ortalama_hiz_kmh, 0)::NUMERIC(6, 2) AS ortalama_hiz_kmh,
         COALESCE(K.toplam_ucret, 0)::NUMERIC(10, 2) AS toplam_ucret
       FROM public.kiralama K
       JOIN public.arac A ON K.arac_id = A.arac_id
@@ -139,6 +157,8 @@ function createAnalyticsRouter(db, { authenticate, requireRole }) {
       'surus_modu',
       'baslangic_zamani',
       'bitis_zamani',
+      'mesafe_metre',
+      'ortalama_hiz_kmh',
       'toplam_ucret',
     ];
     const csvContent = toCsv(headers, rows);
