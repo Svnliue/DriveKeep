@@ -1,27 +1,63 @@
 # DriveKeep — Amasya Akıllı Takip & Mikro-Mobilite Platformu 🛴📍
 
-Amasya şehir içi mikro-mobilite araçlarının (scooter ve bisiklet) **canlı yol ağı üzerinde GPS takibi, dinamik PostGIS geofencing, 10 dakikalık araç rezervasyonu, talep ısı haritası, JWT/RBAC yetkilendirme, atomik sanal cüzdan ücretlendirme, otomatik arıza kural motoru ve operatör analitik yönetimi** için geliştirilmiş üretim seviyesinde (production-grade) Full-Stack GIS platformudur.
+[![CI](https://github.com/Svnliue/DriveKeep/actions/workflows/ci.yml/badge.svg)](https://github.com/Svnliue/DriveKeep/actions/workflows/ci.yml)
+![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20PostGIS%203.4-4169E1?logo=postgresql&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-059669)
+
+Amasya şehir içi mikro-mobilite araçlarının (scooter ve bisiklet) **gerçek yol ağı üzerinde canlı GPS takibi, dinamik PostGIS geofencing, `ST_Length` sürüş mesafe analizi, 10 dakikalık araç rezervasyonu, talep ısı haritası, JWT/RBAC yetkilendirme, ön ödemeli sanal cüzdan & promosyon kuponları, otomatik bakım kural motoru ve operatör kontrol merkezi** için geliştirilmiş üretim seviyesinde (production-grade) Full-Stack GIS platformudur.
+
+## 🧭 Sistem Mimarisi
+
+```mermaid
+flowchart LR
+    UI["Leaflet + ES Modules UI<br/>(Harita, Cüzdan, Admin Paneli)"]
+    API["Express 5 REST & SSE API<br/>(JWT/RBAC, Rate Limiter, OpenAPI)"]
+    SIM["Canlı Telemetri & Kural Motoru<br/>(Amasya Road Graph, Bakiye/Batarya Kesici)"]
+    DB[("PostgreSQL 16 + PostGIS 3.4<br/>(GiST, ST_Contains, ST_Length,<br/>Stored Procedure, Triggers)")]
+
+    UI -- "HTTPS / REST (JWT)" --> API
+    API -- "Rol/Kullanıcı Kapsamlı SSE" --> UI
+    API <--> DB
+    SIM <--> DB
+    SIM -- "vehicle:updated / ride:advisory / ops:event" --> API
+```
 
 ## 🚀 Öne Çıkan Özellikler
 
-* **Kimlik Doğrulama, RBAC & Güvenlik (`JWT + scrypt`):** Kayıt, giriş, profil/şifre yönetimi (`/api/auth/profile`, `/password`), rol bazlı yetkilendirme (`user` / `admin`), kullanıcı askıya alma, `TRUST_PROXY` duyarlı **Rate Limiting** (`HTTP 429` + `Retry-After`) ve rol/kullanıcı kapsamlı **SSE akışı** (`ops:event` yalnızca admin'e, `ride:advisory` yalnızca ilgili sürücüye yayınlanır).
+* **Kimlik Doğrulama, RBAC & Güvenlik (`JWT + scrypt`):**
+  * Kayıt, giriş, profil/telefon güncelleme (`/api/auth/profile`) ve şifre değiştirme (`/api/auth/password`).
+  * Rol bazlı yetkilendirme (`user` / `admin`), admin kullanıcı askıya alma (`aktif`), `TRUST_PROXY` duyarlı **Rate Limiting** (`HTTP 429` + `Retry-After`) ve IP bazlı **SSE bağlantı limiti**.
+  * **Kapsamlı SSE İzolasyonu:** `ops:event` ve `simulation:status` yalnızca doğrulanmış Admin istemcilerine, `ride:advisory` yalnızca aktif sürüşteki sürücüye yayınlanır.
 * **PostGIS Mekansal Analiz, Mesafe Hesabı & Dinamik Geofence Editörü:**
   * `geometry(Point, 4326)` + GiST indeks + KNN (`<->`) + `ST_Distance` ile en yakın müsait araçlar gerçek metre mesafesiyle bulunur.
   * Sürüş bitiminde `ST_MakeLine` + `ST_Length(...::geography)` ile gerçek kat edilen **mesafe (m/km)** ve **ortalama hız (km/s)** hesaplanır.
-  * `geometry(Polygon, 4326)` + `ST_Contains` ile **Hizmet Alanı (yeşil)**, **Düşük Hız Bölgesi (sarı)** ve **Yasak Park Alanı (kırmızı)** haritada çizilir; kesişen/geçersiz poligonlar reddedilir, yasak bölgeye park engellenir (`HTTP 422`).
-* **Ön Ödemeli Cüzdan, Promosyon Kodları & Dinamik Tarife Yönetimi:** Kullanıcılar cüzdana bakiye yükleyebilir, tek seferlik promosyon kodları (`AMASYA50`, `HOSGELDIN25`) uygulayabilir; sürüş sırasında bakiye tükendiğinde veya batarya `%0` olduğunda sürüş otomatik sonlandırılır. Admin canlı olarak açılış/dakika tarifelerini ve kuponları yönetebilir.
-* **10 Dakikalık Araç Rezervasyonu, Canlı Sayaçlar & Sürüş İçi Uyarılar:** Kullanıcılar müsait araçları 10 dk kilitleyebilir (`rezerve` TTL), aktif sürüş ve rezervasyon sayaçları saniye bazlı akar; düşük hız bölgesine girildiğinde veya kalan bakiye 3 dakikanın altına indiğinde canlı uyarı şeridi gösterilir.
-* **Kullanıcı Değerlendirme & Otomatik Bakım Kural Motoru:** Sürüş bitiminde 1–5 yıldız puanlama ve arıza bildirimi (`POST /api/kiralamalar/:id/degerlendir`) doğrudan Admin Servis Merkezine kayıt açar; ayrıca bataryası `%15` ve altına düşen scooterlar için otomatik kritik servis talebi açılır ve sürüş bitiminde araç `bakim` durumuna alınır.
-* **Talep Isı Haritası, Analitik, Kalıcı Audit & Rapor Dışa Aktarma:** Haritada tek tıkla **Isı Haritası** katmanı, Admin panelinde seviye filtreli kalıcı PostgreSQL audit logları (`/api/admin/audit`), günlük gelir/araç kullanım grafikleri ve UTF-8 BOM destekli **CSV / JSON rapor indirme** bulunur.
-* **Admin-Only OpenAPI 3.0 (`/api/docs`), Modüler ES Frontend, Docker & CI:** Native ES Modules frontend (`public/js/modules/` + toast bildirimleri), Admin korumalı Swagger UI, production `Dockerfile`, versiyonlu SQL migrations (`001`–`004`), ESLint 10 + Prettier ve **71 birim + 2 gerçek PostGIS 16 E2E testi** (GitHub Actions CI).
+  * `geometry(Polygon, 4326)` + `ST_Contains` ile **Hizmet Alanı (yeşil)**, **Düşük Hız Bölgesi (sarı)** ve **Yasak Park Alanı (kırmızı)** haritada çizilir; kendi kendini kesen/geçersiz poligonlar reddedilir, yasak bölgeye park engellenir (`HTTP 422`).
+* **Ön Ödemeli Cüzdan, Promosyon Kodları & Dinamik Tarife Yönetimi:**
+  * Atomik bakiye yükleme, tek seferlik promosyon kodları (`AMASYA50`, `HOSGELDIN25`) ve ayrıntılı cüzdan işlem defteri (`cuzdan_islemleri`).
+  * **Otomatik Kesici Koruması:** Sürüş sırasında kullanıcının bakiyesi tükendiğinde veya scooter bataryası `%0` seviyesine indiğinde sürüş atomik olarak sonlandırılır (bakiye tavanı ile).
+  * Admin panelinden araç türlerinin açılış ve dakika ücretleri canlı olarak güncellenebilir; yeni promosyon kuponları oluşturulup açılıp kapatılabilir.
+* **Tek Aktif Sürüş, 10 dk Rezervasyon, Canlı Sayaçlar & Sürüş İçi Uyarılar:**
+  * Veritabanı düzeyinde tek aktif sürüş kuralı (`idx_kiralama_aktif_kullanici` + `kiralama_baslat_proseduru`) ve 10 dakikalık araç rezervasyonu (`rezerve` TTL).
+  * Aktif kiralama tablosunda saniye bazlı akan canlı süre/ücret sayacı ve rezervasyon geri sayımı.
+  * Aktif sürüşte düşük hız bölgesine girildiğinde (`12 km/s`) veya kalan bakiye ~3 dakikanın altına düştüğünde kullanıcıya özel canlı uyarı şeridi gösterilir.
+* **Kullanıcı Değerlendirme & Otomatik Bakım Kural Motoru:**
+  * Sürüş bitiminde 1–5 yıldız puanlama ve opsiyonel araç arızası bildirimi (`POST /api/kiralamalar/:id/degerlendir`) doğrudan Admin Servis Merkezine kayıt açar.
+  * Bataryası `%15` ve altına düşen scooterlar için otomatik kritik servis talebi açılır; açık servis talebi veya kritik bataryası olan araç sürüş bitiminde trigger ile doğrudan `bakim` durumuna alınır.
+* **Talep Isı Haritası, Analitik, Kalıcı Audit & Rapor Dışa Aktarma:**
+  * Haritada tek tıkla **Isı Haritası** ve araç GPS **Rota (Polyline)** görünümü.
+  * Admin panelinde seviye filtreli kalıcı PostgreSQL denetim kayıtları (`/api/admin/audit`), günlük gelir/araç kullanım/puan analitiği ve UTF-8 BOM destekli **CSV / JSON rapor indirme**.
+* **Admin-Only OpenAPI 3.0 (`/api/docs`), Modüler ES Frontend, Docker & CI:**
+  * Native ES Modules frontend (`public/js/modules/`), toast bildirimleri, otomatik 401 oturum yönetimi ve Karanlık Mod.
+  * Admin korumalı Swagger UI (`/api/docs`), production `Dockerfile`, idempotent SQL migrations (`001`–`004`), ESLint 10 + Prettier ve **71 birim + 2 gerçek PostGIS 16 E2E testi**.
 
 ## 🛠 Teknoloji Yığını
 
 | Katman | Teknolojiler |
 | :--- | :--- |
-| **Frontend** | HTML5, CSS3 (Dark Mode), Native ES Modules (ES6+), Bootstrap 4.6, Leaflet 1.9, EventSource (SSE) |
-| **Backend** | Node.js (20+), Express 5, JWT (`jsonwebtoken`), `crypto.scrypt`, Helmet, CORS, Rate Limiter, OpenAPI 3.0 |
-| **Veritabanı** | PostgreSQL 16+, PostGIS 3.4 (Point & Polygon GiST Index, `ST_Length`, View, Stored Procedure, Triggers, SQL Migrations) |
+| **Frontend** | HTML5, CSS3 (Dark Mode & Toast UI), Native ES Modules (ES6+), Bootstrap 4.6, Leaflet 1.9, EventSource (SSE) |
+| **Backend** | Node.js (20+), Express 5, JWT (`jsonwebtoken`), `crypto.scrypt`, Helmet, CORS, Rate Limiter, OpenAPI 3.0.3 |
+| **Veritabanı** | PostgreSQL 16+, PostGIS 3.4 (Point & Polygon GiST Index, `ST_Contains`, `ST_Length`, View, Stored Procedure, Triggers, SQL Migrations) |
 | **Kalite & DevOps** | Docker & Compose (full-stack profile), Node Test Runner (`node:test`), ESLint 10, Prettier, GitHub Actions CI |
 
 ## 📁 Proje Yapısı
@@ -32,14 +68,18 @@ DriveKeep/
 ├── db/
 │   ├── schema.sql                      # PostGIS tabloları, indeksler, view, stored procedure, triggerlar
 │   ├── seed.sql                        # Amasya filosu, geofence poligonları, rota izleri, kuponlar ve demo hesaplar
-│   └── migrations/                     # Versiyonlu idempotent SQL migration dosyaları (001–004, npm run migrate)
+│   └── migrations/                     # Versiyonlu idempotent SQL migration dosyaları (001–004)
+│       ├── 001_audit_logs_and_reservations.sql
+│       ├── 002_consistency_rules.sql
+│       ├── 003_trip_distance_and_feedback.sql
+│       └── 004_pricing_coupons_users.sql
 ├── public/                             # İzole statik frontend
 │   ├── css/style.css
 │   ├── js/
 │   │   ├── main.js                     # Modüler ES giriş noktası
 │   │   └── modules/                    # state, api, auth, map, rentals, wallet, admin, sse, toast
 │   └── index.html
-├── scripts/migrate.js                  # Idempotent veritabanı migration çalıştırıcısı
+├── scripts/migrate.js                  # Idempotent veritabanı migration çalıştırıcısı (`npm run migrate`)
 ├── src/
 │   ├── config/db.js                    # .env tabanlı PostgreSQL havuzu
 │   ├── docs/openapi.js                 # Admin korumalı OpenAPI 3.0.3 şeması ve Swagger UI (/api/docs)
@@ -48,7 +88,7 @@ DriveKeep/
 │   ├── services/                       # alertAutomation, amasyaRoadGraph, demoTrafficSimulator, opsEventLog, realtimeHub, telemetrySimulator
 │   ├── utils/                          # auth, geofence, validation
 │   ├── app.js                          # Express uygulama fabrikası
-│   └── server.js                       # HTTP sunucu + simülatör + graceful shutdown (opsEventLog.flush)
+│   └── server.js                       # HTTP sunucu + simülatör + graceful shutdown (`opsEventLog.flush`)
 ├── tests/                              # 71 birim/API testi + tests/integration/ gerçek PostGIS E2E testi
 ├── Dockerfile                          # Production Node 22 Alpine container imajı
 ├── docker-compose.yml                  # PostGIS + opsiyonel full-stack API servisi
@@ -73,7 +113,13 @@ cp .env.example .env
 docker compose up -d --wait
 ```
 
-*(Mevcut veritabanınızı silmeden şema güncellemelerini uygulamak için `npm run migrate` çalıştırabilirsiniz. Tüm uygulamayı API dahil Docker içinde çalıştırmak için `docker compose --profile full up -d --build` kullanabilirsiniz.)*
+Mevcut bir veritabanınız varsa verileri silmeden yeni tabloları ve prosedürleri uygulamak için:
+
+```bash
+npm run migrate
+```
+
+*(Tüm uygulamayı API dahil Docker içinde ayağa kaldırmak için `docker compose --profile full up -d --build` kullanabilirsiniz.)*
 
 ### 3. Uygulamayı başlat
 
@@ -83,17 +129,27 @@ npm start
 npm run dev
 ```
 
-* Uygulama arayüzü: `http://localhost:3000`
-* Etkileşimli API Dokümantasyonu (Swagger UI — Admin oturumu gerekir): `http://localhost:3000/api/docs`
+* **Uygulama Arayüzü:** `http://localhost:3000`
+* **API Dokümantasyonu (Swagger UI — Admin oturumu gerekir):** `http://localhost:3000/api/docs`
 
-### Demo Hesaplar & Kuponlar (`db/seed.sql`)
+### Demo Hesaplar & Promosyon Kodları (`db/seed.sql`)
 
 | Rol | E-Posta | Şifre |
 | :--- | :--- | :--- |
 | **Admin (Operatör)** | `admin@drivekeep.local` | `Admin123!` |
 | **Kullanıcı** | `ayse.yilmaz@example.com` | `Demo123!` |
 
-* **Demo Promosyon Kodları:** `AMASYA50` (+50 TL), `HOSGELDIN25` (+25 TL)
+* **Demo Kupon Kodları:** `AMASYA50` (+50 TL), `HOSGELDIN25` (+25 TL)
+
+### Önemli `.env` Ayarları
+
+| Değişken | Varsayılan | Açıklama |
+| :--- | :--- | :--- |
+| `PORT` | `3000` | HTTP sunucu portu |
+| `DB_PORT` | `5432` | Yerel PostgreSQL / Docker PostGIS portu (çakışma olursa `.env` içinde örn. `5439` yapılabilir) |
+| `JWT_SECRET` | *(zorunlu - prod)* | En az 16 karakterli gizli JWT imzalama anahtarı |
+| `TRUST_PROXY` | `false` | Reverse proxy (Nginx/Cloudflare) arkasında çalışırken `true` yapılmalıdır |
+| `ENABLE_SIMULATOR` | `true` | Canlı GPS, batarya tüketimi ve sürüş içi uyarı simülatörü |
 
 ## 📡 Başlıca API Uç Noktaları
 
@@ -120,10 +176,19 @@ Tüm şemalar ve etkileşimli test ekranı **`/api/docs`** (`/api/openapi.json`)
 ## 🧪 Testler & Kod Kalitesi
 
 ```bash
-npm run lint              # ESLint 9 kontrolleri (backend + frontend ES modules + tests)
-npm test                  # 58 birim ve mock API testi (harici DB gerektirmez)
+npm run lint              # ESLint 10 kontrolleri (backend + frontend ES modules + tests)
+npm run format:check      # Prettier biçimlendirme kontrolü
+npm test                  # 71 birim ve mock API testi (harici DB gerektirmez)
 npm run test:integration  # Gerçek PostgreSQL 16 + PostGIS 3.4 E2E entegrasyon testi
 ```
+
+## 🔧 Sık Karşılaşılan Durumlar
+
+* **Port çakışması (`port is already allocated` veya `role "drivekeep_app" does not exist`):** Bilgisayarınızda yerel bir PostgreSQL servisi `5432` portunu kullanıyorsa `.env` dosyasında `DB_PORT=5439` gibi boş bir port belirleyip `docker compose down && docker compose up -d --wait` çalıştırın.
+* **Mevcut projeyi yeni sürüme güncelleme:**
+  ```bash
+  git pull origin main && npm install && npm run migrate && npm start
+  ```
 
 ## 📄 Lisans
 
